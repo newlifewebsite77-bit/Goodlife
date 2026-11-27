@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered customer profile stored in Firestore",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "age": { "type": "string", "maxLength": 10 },
+        "gender": { "type": "string", "enum": ["", "Male", "Female", "Other", "Prefer not to say"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "phone", "createdAt", "updatedAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized administrator registry document",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "super_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Diagnostic appointment request with price snapshot and status tracking",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^GSI-[0-9]{8}-[A-Z0-9]{4,8}$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "email": { "type": "string", "maxLength": 160 },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "serviceCategory": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "priceAtBooking": { "type": "number" },
+        "appointmentDate": { "type": "string", "minLength": 8, "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "appointmentTime": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "age": { "type": "string", "maxLength": 10 },
+        "gender": { "type": "string", "enum": ["", "Male", "Female", "Other", "Prefer not to say"] },
+        "branch": { "type": "string", "maxLength": 120 },
+        "homeCollection": { "type": "boolean" },
+        "additionalMessage": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Completed", "Cancelled", "Cancellation Requested"] },
+        "adminNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "bookingId",
+        "userId",
+        "customerName",
+        "phone",
+        "email",
+        "serviceId",
+        "serviceName",
+        "serviceCategory",
+        "priceAtBooking",
+        "appointmentDate",
+        "appointmentTime",
+        "age",
+        "gender",
+        "branch",
+        "homeCollection",
+        "additionalMessage",
+        "status",
+        "adminNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiagnosticService": {
+      "title": "DiagnosticService",
+      "description": "Diagnostic imaging or pathology test item in catalogue",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "category": {
+          "type": "string",
+          "enum": ["MRI Scan", "CT Scan", "Ultrasound", "Digital X-Ray", "Pathology", "Cardiac Diagnostics"]
+        },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "price": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "estimatedDuration": { "type": "string", "maxLength": 80 },
+        "preparationInfo": { "type": "string", "maxLength": 600 },
+        "homeCollectionEligible": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "category",
+        "description",
+        "price",
+        "imageUrl",
+        "estimatedDuration",
+        "preparationInfo",
+        "homeCollectionEligible",
+        "featured",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Clinic photography or video item displayed in public gallery",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Clinic Interior",
+            "MRI Equipment",
+            "CT Scan Equipment",
+            "Ultrasound",
+            "X-Ray",
+            "Pathology Laboratory",
+            "Healthcare Team"
+          ]
+        },
+        "mediaType": { "type": "string", "enum": ["image", "video"] },
+        "mediaUrl": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "isIllustrativeDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "caption", "category", "mediaType", "mediaUrl", "isIllustrativeDemo", "createdAt", "updatedAt"]
+    },
+    "BusinessSettings": {
+      "title": "BusinessSettings",
+      "description": "Editable clinic branding, contact, WhatsApp, Maps, and booking settings",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "whatsappCountryCode": { "type": "string", "maxLength": 8 },
+        "whatsappNumber": { "type": "string", "maxLength": 20 },
+        "whatsappBookingTemplate": { "type": "string", "maxLength": 1500 },
+        "whatsappConfirmationTemplate": { "type": "string", "maxLength": 1500 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 350 },
+        "openingHours": { "type": "string", "maxLength": 250 },
+        "googleMapsUrl": { "type": "string", "maxLength": 500 },
+        "googleBusinessProfileUrl": { "type": "string", "maxLength": 500 },
+        "googleReviewUrl": { "type": "string", "maxLength": 500 },
+        "mapLat": { "type": "number" },
+        "mapLng": { "type": "number" },
+        "primaryColor": { "type": "string", "maxLength": 20 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "availableDays": { "type": "array" },
+        "timeSlots": { "type": "array" },
+        "bookingLeadTimeHours": { "type": "number" },
+        "branches": { "type": "array" },
+        "socialLinks": { "type": "object" },
+        "trustStripItems": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessName", "tagline", "phone", "whatsappNumber", "email", "address", "openingHours", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "System notification record for appointments and status updates",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 40 },
+        "recipientRole": { "type": "string", "enum": ["admin", "customer"] },
+        "recipientUserId": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["in_app", "whatsapp_click", "whatsapp_cloud_api", "google_calendar"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "recipientRole", "recipientUserId", "channel", "title", "message", "read", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable admin audit log",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "targetType": { "type": "string", "enum": ["appointment", "service", "gallery", "settings", "user", "report"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Public contact inquiry submitted via Contact Us page",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "email": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["New", "Reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "email", "subject", "message", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Customer profile records (PII isolated to owner or admin)"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Authorized admin role registry"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Diagnostic appointment bookings with immutable price snapshots"
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/DiagnosticService" },
+      "description": "Public diagnostic test and imaging catalogue"
+    },
+    "/gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/GalleryItem" },
+      "description": "Public clinic and equipment media gallery"
+    },
+    "/businessSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/BusinessSettings" },
+      "description": "Editable clinic profile, WhatsApp, Maps, and scheduling settings"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Booking and status notifications"
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable admin audit log entries"
+    },
+    "/contactInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Customer inquiries submitted through the public contact form"
+    }
+  }
+}

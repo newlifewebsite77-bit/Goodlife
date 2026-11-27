@@ -1,0 +1,6 @@
+{
+  "name": "GOOD SCAN IMAGING",
+  "description": "Diagnostic Imaging & Pathology Centre website and complete appointment booking management system with Firebase, Google Maps, WhatsApp, Excel/CSV, Google Sheets, and Google Calendar integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

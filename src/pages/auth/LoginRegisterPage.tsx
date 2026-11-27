@@ -1,0 +1,273 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, Mail, Lock, User, Phone } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import {
+  loginWithEmail,
+  registerWithEmail,
+  requestPasswordReset,
+  signInWithGoogle,
+} from '../../services/authService';
+import { GoogleSignInButton } from '../../components/GoogleSignInButton';
+
+type AuthMode = 'login' | 'register' | 'reset';
+
+export const LoginRegisterPage: React.FC = () => {
+  const { user, isAdmin, settings } = useApp();
+  const navigate = useNavigate();
+
+  const [mode, setMode] = useState<AuthMode>('login');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      navigate(isAdmin ? '/admin/dashboard' : '/dashboard', { replace: true });
+    }
+  }, [user, isAdmin, navigate]);
+
+  const handleGoogle = async () => {
+    setLoading(true);
+    setError(null);
+    setInfo(null);
+    try {
+      await signInWithGoogle();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    setLoading(true);
+    try {
+      if (mode === 'login') {
+        await loginWithEmail(email, password);
+      } else if (mode === 'register') {
+        if (fullName.trim().length < 2) {
+          throw new Error('Please enter your full name (at least 2 characters).');
+        }
+        if (password.length < 6) {
+          throw new Error('Password must be at least 6 characters.');
+        }
+        await registerWithEmail(fullName, phone, email, password);
+      } else {
+        if (!email.trim()) throw new Error('Please enter your registered email address.');
+        await requestPasswordReset(email);
+        setInfo('Password reset link sent if an account exists for that email.');
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-md mx-auto px-4 py-14 lg:py-20">
+      <div className="bg-white border border-[#DCE6F2] rounded-xl p-6 sm:p-8">
+        <div className="mb-6">
+          <p className="text-xs font-semibold text-[#1677D2] mb-1.5">
+            {settings.businessName} · Patient Portal
+          </p>
+          <h1 className="font-display font-bold text-2xl text-[#102C54]">
+            {mode === 'login' && 'Sign in to Your Account'}
+            {mode === 'register' && 'Create a Patient Account'}
+            {mode === 'reset' && 'Reset Your Password'}
+          </h1>
+          <p className="text-xs text-[#718096] mt-1">
+            View booking history, track appointment status, and manage your profile.
+          </p>
+        </div>
+
+        {/* Mode Switcher */}
+        <div className="flex items-center gap-1 p-1 bg-[#F4F8FC] rounded-lg mb-6">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setError(null);
+              setInfo(null);
+            }}
+            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors ${
+              mode === 'login' ? 'bg-white text-[#102C54] shadow-sm' : 'text-[#4A5568]'
+            }`}
+          >
+            Login
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('register');
+              setError(null);
+              setInfo(null);
+            }}
+            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors ${
+              mode === 'register' ? 'bg-white text-[#102C54] shadow-sm' : 'text-[#4A5568]'
+            }`}
+          >
+            Register
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('reset');
+              setError(null);
+              setInfo(null);
+            }}
+            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors ${
+              mode === 'reset' ? 'bg-white text-[#102C54] shadow-sm' : 'text-[#4A5568]'
+            }`}
+          >
+            Reset
+          </button>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 flex items-start gap-2"
+          >
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {info && (
+          <div className="mb-5 p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <span>{info}</span>
+          </div>
+        )}
+
+        {/* Recommended Google Sign-In */}
+        <div className="mb-5">
+          <GoogleSignInButton
+            onClick={handleGoogle}
+            disabled={loading}
+            label={mode === 'register' ? 'Continue with Google' : 'Sign in with Google'}
+          />
+          <p className="text-[11px] text-[#718096] text-center mt-2">
+            Recommended · Instant verified sign-in via Firebase Authentication
+          </p>
+        </div>
+
+        <div className="relative flex items-center my-5">
+          <div className="flex-1 border-t border-[#E2EAF4]" />
+          <span className="px-3 text-[11px] text-[#718096]">or use email &amp; password</span>
+          <div className="flex-1 border-t border-[#E2EAF4]" />
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {mode === 'register' && (
+            <>
+              <div>
+                <label htmlFor="auth-name" className="block text-xs font-semibold text-[#102C54] mb-1">
+                  Full Name
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="auth-name"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Your full name"
+                    className="w-full pl-9 pr-3 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="auth-phone" className="block text-xs font-semibold text-[#102C54] mb-1">
+                  Mobile Number
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="auth-phone"
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full pl-9 pr-3 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          <div>
+            <label htmlFor="auth-email" className="block text-xs font-semibold text-[#102C54] mb-1">
+              Email Address
+            </label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                id="auth-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {mode !== 'reset' && (
+            <div>
+              <label htmlFor="auth-password" className="block text-xs font-semibold text-[#102C54] mb-1">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="auth-password"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-9 pr-3 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-2.5 bg-[#102C54] hover:bg-[#0A1D3A] text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+          >
+            {loading
+              ? 'Please wait...'
+              : mode === 'login'
+              ? 'Sign In with Email'
+              : mode === 'register'
+              ? 'Create Account'
+              : 'Send Password Reset Email'}
+          </button>
+        </form>
+
+        <div className="mt-6 pt-5 border-t border-[#EBF2FA] flex items-center justify-between text-xs text-[#718096]">
+          <Link to="/book" className="hover:text-[#102C54]">
+            Continue as guest booking
+          </Link>
+          <Link to="/admin/login" className="font-medium text-[#1677D2] hover:underline">
+            Admin Console Login →
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,431 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'dinanath8899kumar@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'phone', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'age', 'gender', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.email is string && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 25
+        && (!('age' in data) || (data.age is string && data.age.size() <= 10))
+        && (!('gender' in data) || (data.gender is string && data.gender in ['', 'Male', 'Female', 'Other', 'Prefer not to say']))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminDoc(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role is string && data.role in ['admin', 'super_admin']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'bookingId', 'userId', 'customerName', 'phone', 'email',
+          'serviceId', 'serviceName', 'serviceCategory', 'priceAtBooking',
+          'appointmentDate', 'appointmentTime', 'age', 'gender', 'branch',
+          'homeCollection', 'additionalMessage', 'status', 'adminNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingId', 'userId', 'customerName', 'phone', 'email',
+          'serviceId', 'serviceName', 'serviceCategory', 'priceAtBooking',
+          'appointmentDate', 'appointmentTime', 'age', 'gender', 'branch',
+          'homeCollection', 'additionalMessage', 'status', 'adminNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.bookingId is string && data.bookingId.size() >= 6 && data.bookingId.size() <= 40
+        && data.bookingId.matches('^GSI-[0-9]{8}-[A-Z0-9]{4,8}$')
+        && data.userId is string && data.userId.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25
+        && data.email is string && data.email.size() <= 160
+        && data.serviceId is string && isValidId(data.serviceId)
+        && data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 150
+        && data.serviceCategory is string && data.serviceCategory.size() >= 2 && data.serviceCategory.size() <= 80
+        && data.priceAtBooking is number && data.priceAtBooking >= 0 && data.priceAtBooking <= 500000
+        && data.appointmentDate is string && data.appointmentDate.size() == 10 && data.appointmentDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.appointmentTime is string && data.appointmentTime.size() >= 3 && data.appointmentTime.size() <= 30
+        && data.age is string && data.age.size() <= 10
+        && data.gender is string && data.gender in ['', 'Male', 'Female', 'Other', 'Prefer not to say']
+        && data.branch is string && data.branch.size() <= 120
+        && data.homeCollection is bool
+        && data.additionalMessage is string && data.additionalMessage.size() <= 500
+        && data.status is string && data.status in ['Pending', 'Confirmed', 'Completed', 'Cancelled', 'Cancellation Requested']
+        && data.adminNotes is string && data.adminNotes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data, serviceId) {
+      return data.keys().hasAll([
+          'id', 'name', 'category', 'description', 'price', 'imageUrl',
+          'estimatedDuration', 'preparationInfo', 'homeCollectionEligible',
+          'featured', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'description', 'price', 'imageUrl',
+          'estimatedDuration', 'preparationInfo', 'homeCollectionEligible',
+          'featured', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == serviceId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 150
+        && data.category is string && data.category in ['MRI Scan', 'CT Scan', 'Ultrasound', 'Digital X-Ray', 'Pathology', 'Cardiac Diagnostics']
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1000
+        && data.price is number && data.price >= 0 && data.price <= 500000
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.estimatedDuration is string && data.estimatedDuration.size() <= 80
+        && data.preparationInfo is string && data.preparationInfo.size() <= 600
+        && data.homeCollectionEligible is bool
+        && data.featured is bool
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll([
+          'title', 'caption', 'category', 'mediaType', 'mediaUrl',
+          'isIllustrativeDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'caption', 'category', 'mediaType', 'mediaUrl',
+          'isIllustrativeDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 150
+        && data.caption is string && data.caption.size() <= 500
+        && data.category is string && data.category in [
+          'Clinic Interior', 'MRI Equipment', 'CT Scan Equipment',
+          'Ultrasound', 'X-Ray', 'Pathology Laboratory', 'Healthcare Team'
+        ]
+        && data.mediaType is string && data.mediaType in ['image', 'video']
+        && data.mediaUrl is string && data.mediaUrl.size() >= 1 && data.mediaUrl.size() <= 600
+        && data.isIllustrativeDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBusinessSettings(data) {
+      return data.keys().hasAll([
+          'businessName', 'tagline', 'logoUrl', 'phone', 'whatsappCountryCode',
+          'whatsappNumber', 'whatsappBookingTemplate', 'whatsappConfirmationTemplate',
+          'email', 'address', 'openingHours', 'googleMapsUrl', 'googleBusinessProfileUrl',
+          'googleReviewUrl', 'mapLat', 'mapLng', 'primaryColor', 'accentColor',
+          'availableDays', 'timeSlots', 'bookingLeadTimeHours', 'branches',
+          'socialLinks', 'trustStripItems', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'businessName', 'tagline', 'logoUrl', 'phone', 'whatsappCountryCode',
+          'whatsappNumber', 'whatsappBookingTemplate', 'whatsappConfirmationTemplate',
+          'email', 'address', 'openingHours', 'googleMapsUrl', 'googleBusinessProfileUrl',
+          'googleReviewUrl', 'mapLat', 'mapLng', 'primaryColor', 'accentColor',
+          'availableDays', 'timeSlots', 'bookingLeadTimeHours', 'branches',
+          'socialLinks', 'trustStripItems', 'updatedAt'
+        ])
+        && data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 120
+        && data.tagline is string && data.tagline.size() <= 200
+        && data.logoUrl is string && data.logoUrl.size() <= 500
+        && data.phone is string && data.phone.size() <= 30
+        && data.whatsappCountryCode is string && data.whatsappCountryCode.size() <= 8
+        && data.whatsappNumber is string && data.whatsappNumber.size() <= 20
+        && data.whatsappBookingTemplate is string && data.whatsappBookingTemplate.size() <= 1500
+        && data.whatsappConfirmationTemplate is string && data.whatsappConfirmationTemplate.size() <= 1500
+        && data.email is string && data.email.size() <= 160
+        && data.address is string && data.address.size() <= 350
+        && data.openingHours is string && data.openingHours.size() <= 250
+        && data.googleMapsUrl is string && data.googleMapsUrl.size() <= 500
+        && data.googleBusinessProfileUrl is string && data.googleBusinessProfileUrl.size() <= 500
+        && data.googleReviewUrl is string && data.googleReviewUrl.size() <= 500
+        && data.mapLat is number && data.mapLat >= -90 && data.mapLat <= 90
+        && data.mapLng is number && data.mapLng >= -180 && data.mapLng <= 180
+        && data.primaryColor is string && data.primaryColor.size() <= 20
+        && data.accentColor is string && data.accentColor.size() <= 20
+        && data.availableDays is list && data.availableDays.size() <= 7
+        && (data.availableDays.size() == 0 || data.availableDays[0] is string)
+        && data.timeSlots is list && data.timeSlots.size() <= 30
+        && (data.timeSlots.size() == 0 || data.timeSlots[0] is string)
+        && data.bookingLeadTimeHours is number && data.bookingLeadTimeHours >= 0 && data.bookingLeadTimeHours <= 168
+        && data.branches is list && data.branches.size() <= 20
+        && (data.branches.size() == 0 || data.branches[0] is string)
+        && data.socialLinks is map
+        && data.trustStripItems is list && data.trustStripItems.size() <= 8
+        && (data.trustStripItems.size() == 0 || data.trustStripItems[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'bookingId', 'recipientRole', 'recipientUserId', 'channel',
+          'title', 'message', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingId', 'recipientRole', 'recipientUserId', 'channel',
+          'title', 'message', 'read', 'createdAt'
+        ])
+        && data.bookingId is string && data.bookingId.size() <= 40
+        && data.recipientRole is string && data.recipientRole in ['admin', 'customer']
+        && data.recipientUserId is string && data.recipientUserId.size() <= 128
+        && data.channel is string && data.channel in ['in_app', 'whatsapp_click', 'whatsapp_cloud_api', 'google_calendar']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 150
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 600
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.actorUid is string && data.actorUid == request.auth.uid && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() <= 160
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 100
+        && data.targetType is string && data.targetType in ['appointment', 'service', 'gallery', 'settings', 'user', 'report']
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.details is string && data.details.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContactInquiry(data) {
+      return data.keys().hasAll(['name', 'phone', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['name', 'phone', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25
+        && data.email is string && data.email.size() <= 160
+        && data.subject is string && data.subject.size() <= 120
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 1000
+        && data.status is string && data.status in ['New', 'Reviewed']
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Blocks
+    // -------------------------------------------------------------------------
+
+    // 1. Users (PII Strictly Isolated to Owner or Admin)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'age', 'gender', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. Admins Registry (Zero Self-Escalation)
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminDoc(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminDoc(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 3. Appointments (Public Valid Create; Owner/Admin Read; Tiered Update)
+    match /appointments/{appointmentId} {
+      allow get: if isVerifiedUser() && isValidId(appointmentId)
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (isBootstrappedAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().status == 'Pending'
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isVerifiedUser() && incoming().userId == request.auth.uid) ||
+          (!isSignedIn() && incoming().userId == '')
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().bookingId == existing().bookingId
+        && incoming().userId == existing().userId
+        && incoming().priceAtBooking == existing().priceAtBooking
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin full workflow control (including terminal override)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'appointmentDate', 'appointmentTime', 'adminNotes', 'branch', 'updatedAt'
+          ])) ||
+          // Tier 2: Customer cancellation request ONLY (locked once Completed/Cancelled)
+          (existing().userId == request.auth.uid
+            && existing().status in ['Pending', 'Confirmed']
+            && incoming().status == 'Cancellation Requested'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(appointmentId);
+    }
+
+    // 4. Diagnostic Services Catalogue (Public Read; Admin Write)
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(serviceId)
+        && isValidService(incoming(), serviceId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(serviceId)
+        && isValidService(incoming(), serviceId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    // 5. Gallery (Public Read; Admin Write)
+    match /gallery/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(itemId)
+        && isValidGalleryItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(itemId)
+        && isValidGalleryItem(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // 6. Business Settings (Public Read of Config; Admin Write)
+    match /businessSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && isValidBusinessSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && isValidBusinessSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // 7. Notifications (Admin or Verified Owner Only)
+    match /notifications/{notificationId} {
+      allow get: if isVerifiedUser() && isValidId(notificationId)
+        && (isAdmin() || existing().recipientUserId == request.auth.uid);
+      allow list: if isVerifiedUser()
+        && (isBootstrappedAdmin() || resource.data.recipientUserId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().recipientRole == 'admin' && incoming().recipientUserId == request.auth.uid && incoming().read == false)
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['read'])) ||
+          (existing().recipientUserId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+        );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // 8. Activity Logs (Admin Append-Only Audit Trail)
+    match /activityLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isBootstrappedAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 9. Contact Inquiries (Public Valid Create; Admin Manage)
+    match /contactInquiries/{inquiryId} {
+      allow get: if isAdmin() && isValidId(inquiryId);
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(inquiryId)
+        && isValidContactInquiry(incoming())
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(inquiryId)
+        && isValidContactInquiry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+  }
+}
