@@ -6,7 +6,7 @@ import {
   DEFAULT_GALLERY_ITEMS,
   DEFAULT_SERVICES,
 } from '../config/businessConfig';
-import { checkIsAdmin } from '../services/authService';
+import { checkIsAdmin, completeGoogleRedirectIfPending } from '../services/authService';
 import { ensureUserProfile, getUserProfile } from '../services/userService';
 import { subscribeServices, seedDefaultServicesToFirestore } from '../services/serviceService';
 import { subscribeGallery, seedDefaultGalleryToFirestore } from '../services/galleryService';
@@ -64,6 +64,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthReady(true);
       return;
     }
+    void completeGoogleRedirectIfPending();
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (firebaseUser) {

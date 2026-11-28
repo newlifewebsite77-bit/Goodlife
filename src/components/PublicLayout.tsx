@@ -55,13 +55,13 @@ export const PublicLayout: React.FC = () => {
             ))}
           </nav>
 
-          {/* Zone 3: Account link + single Primary CTA */}
+          {/* Zone 3: Admin Login link + single Primary CTA */}
           <div className="hidden lg:flex items-center gap-5 shrink-0">
             <Link
-              to={user ? (isAdmin ? '/admin/dashboard' : '/dashboard') : '/login'}
+              to={user ? (isAdmin ? '/admin/dashboard' : '/dashboard') : '/admin/login'}
               className="text-sm font-medium text-[#4A5568] hover:text-[#102C54] transition-colors whitespace-nowrap shrink-0"
             >
-              {user ? (isAdmin ? 'Admin Console' : 'My Portal') : 'Login'}
+              {user ? (isAdmin ? 'Admin Console' : 'My Portal') : 'Admin Login'}
             </Link>
             <Link
               to="/book"
@@ -104,22 +104,36 @@ export const PublicLayout: React.FC = () => {
               </NavLink>
             ))}
             <div className="pt-3 mt-2 border-t border-[#E2EAF4] flex flex-col gap-2.5">
-              <Link
-                to={user ? '/dashboard' : '/login'}
-                onClick={() => setMobileMenuOpen(false)}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium text-[#102C54] bg-[#F4F8FC] rounded-lg"
-              >
-                <UserCircle2 className="w-4 h-4" />
-                {user ? 'Customer Dashboard' : 'Login / Register'}
-              </Link>
-              {isAdmin && (
+              {user ? (
+                <>
+                  {isAdmin ? (
+                    <Link
+                      to="/admin/dashboard"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium text-[#102C54] bg-[#F4F8FC] rounded-lg"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-[#1677D2]" />
+                      Admin Console
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/dashboard"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium text-[#102C54] bg-[#F4F8FC] rounded-lg"
+                    >
+                      <UserCircle2 className="w-4 h-4" />
+                      Customer Dashboard
+                    </Link>
+                  )}
+                </>
+              ) : (
                 <Link
-                  to="/admin/dashboard"
+                  to="/admin/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium text-[#102C54] border border-[#DCE6F2] rounded-lg"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium text-[#102C54] bg-[#F4F8FC] rounded-lg"
                 >
                   <ShieldCheck className="w-4 h-4 text-[#1677D2]" />
-                  Admin Dashboard
+                  Admin Login
                 </Link>
               )}
               <Link
@@ -163,7 +177,7 @@ export const PublicLayout: React.FC = () => {
                 <li><Link to="/book" className="hover:text-white transition-colors">Book Appointment</Link></li>
                 <li><Link to="/contact" className="hover:text-white transition-colors">Contact Us</Link></li>
                 <li><Link to="/dashboard" className="hover:text-white transition-colors">Customer Portal</Link></li>
-                <li><Link to="/admin/login" className="hover:text-white transition-colors">Admin Console</Link></li>
+                <li><Link to="/admin/login" className="hover:text-white transition-colors">Admin Login</Link></li>
               </ul>
             </div>
 

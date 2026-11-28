@@ -11,9 +11,10 @@ test('firestore.rules enforces default-deny safety net and rules_version 2', () 
   assert.match(rulesContent, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;\s*\}/);
 });
 
-test('firestore.rules prevents unverified email admin spoofing', () => {
+test('firestore.rules prevents unverified email admin spoofing and restricts admin access to single owner', () => {
   assert.match(rulesContent, /request\.auth\.token\.email_verified == true/);
   assert.match(rulesContent, /isVerifiedUser\(\) && request\.auth\.token\.email == 'dinanath8899kumar@gmail\.com'/);
+  assert.match(rulesContent, /function isAdmin\(\)\s*\{\s*return isBootstrappedAdmin\(\);\s*\}/);
 });
 
 test('firestore.rules enforces strict validation blueprints and anti-update-gap on appointments', () => {

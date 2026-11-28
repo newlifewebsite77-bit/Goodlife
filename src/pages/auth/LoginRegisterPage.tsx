@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Mail, Lock, User, Phone } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Mail, Lock, User, Phone } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   loginWithEmail,
@@ -21,6 +21,8 @@ export const LoginRegisterPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -36,7 +38,7 @@ export const LoginRegisterPage: React.FC = () => {
     setError(null);
     setInfo(null);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(rememberMe);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
     } finally {
@@ -51,7 +53,7 @@ export const LoginRegisterPage: React.FC = () => {
     setLoading(true);
     try {
       if (mode === 'login') {
-        await loginWithEmail(email, password);
+        await loginWithEmail(email, password, rememberMe);
       } else if (mode === 'register') {
         if (fullName.trim().length < 2) {
           throw new Error('Please enter your full name (at least 2 characters).');
@@ -167,7 +169,7 @@ export const LoginRegisterPage: React.FC = () => {
           <div className="flex-1 border-t border-[#E2EAF4]" />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} autoComplete="on" className="space-y-4">
           {mode === 'register' && (
             <>
               <div>
@@ -175,10 +177,12 @@ export const LoginRegisterPage: React.FC = () => {
                   Full Name
                 </label>
                 <div className="relative">
-                  <User className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <User className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="auth-name"
+                    name="name"
                     type="text"
+                    autoComplete="name"
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
@@ -192,10 +196,12 @@ export const LoginRegisterPage: React.FC = () => {
                   Mobile Number
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Phone className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="auth-phone"
+                    name="tel"
                     type="tel"
+                    autoComplete="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98765 43210"
@@ -211,10 +217,12 @@ export const LoginRegisterPage: React.FC = () => {
               Email Address
             </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Mail className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="auth-email"
+                name="email"
                 type="email"
+                autoComplete="username"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -230,18 +238,47 @@ export const LoginRegisterPage: React.FC = () => {
                 Password
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="auth-password"
-                  type="password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-9 pr-3 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
+                  className="w-full pl-9 pr-11 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[#718096] hover:text-[#102C54] rounded-md focus-visible:outline-2 focus-visible:outline-[#1677D2]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
+          )}
+
+          {mode === 'login' && (
+            <label
+              htmlFor="auth-remember"
+              className="inline-flex items-center gap-2 text-xs text-[#4A5568] cursor-pointer select-none"
+            >
+              <input
+                id="auth-remember"
+                name="remember"
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="w-4 h-4 rounded border-[#CBD5E1] text-[#1677D2] focus:ring-[#1677D2]"
+              />
+              <span>Remember me on this device</span>
+            </label>
           )}
 
           <button
@@ -264,7 +301,7 @@ export const LoginRegisterPage: React.FC = () => {
             Continue as guest booking
           </Link>
           <Link to="/admin/login" className="font-medium text-[#1677D2] hover:underline">
-            Admin Console Login →
+            Admin Login →
           </Link>
         </div>
       </div>
