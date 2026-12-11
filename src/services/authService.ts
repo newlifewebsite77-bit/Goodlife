@@ -2,7 +2,10 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getRedirectResult,
+  linkWithCredential,
+  reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
@@ -10,6 +13,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updatePassword,
   updateProfile,
   type User,
 } from 'firebase/auth';
@@ -35,7 +39,7 @@ export async function completeGoogleRedirectIfPending(): Promise<User | null> {
   try {
     const result = await getRedirectResult(auth);
     if (result?.user) {
-      await ensureUserProfile(result.user);
+      void ensureUserProfile(result.user).catch(() => {});
       return result.user;
     }
     return null;
@@ -45,14 +49,22 @@ export async function completeGoogleRedirectIfPending(): Promise<User | null> {
   }
 }
 
-export async function signInWithGoogle(rememberMe = true): Promise<User | null> {
+const MISSING_FIREBASE_SECRET_MESSAGE =
+  'Firebase API key secret is not loaded yet. Save your Firebase Web API key as FIREBASE_API_KEY (or VITE_FIREBASE_API_KEY) in Settings → Secrets (and Vercel Environment Variables), then restart or redeploy.';
+
+export async function signInWithGoogle(
+  rememberMe = true,
+  options?: { skipProfileSync?: boolean }
+): Promise<User | null> {
   if (!isFirebaseConfigured || !auth) {
-    throw new Error('Firebase is not configured. Please verify firebase-applet-config.json.');
+    throw new Error(MISSING_FIREBASE_SECRET_MESSAGE);
   }
   await applyAuthPersistence(rememberMe);
   try {
     const result = await signInWithPopup(auth, googleProvider);
-    await ensureUserProfile(result.user);
+    if (!options?.skipProfileSync) {
+      void ensureUserProfile(result.user).catch(() => {});
+    }
     return result.user;
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code ?? '';
@@ -86,12 +98,12 @@ export async function loginWithEmail(
   rememberMe = true
 ): Promise<User> {
   if (!isFirebaseConfigured || !auth) {
-    throw new Error('Firebase is not configured.');
+    throw new Error(MISSING_FIREBASE_SECRET_MESSAGE);
   }
   await applyAuthPersistence(rememberMe);
   try {
     const result = await signInWithEmailAndPassword(auth, email.trim(), password);
-    await ensureUserProfile(result.user);
+    void ensureUserProfile(result.user).catch(() => {});
     return result.user;
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code ?? '';
@@ -101,7 +113,11 @@ export async function loginWithEmail(
       );
     }
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-      throw new Error('Invalid email or password. If you previously signed in with Google, please use "Sign in with Google" or click "Forgot / Set password?" below.');
+      const error = new Error(
+        'Invalid email or password. If you have not linked this password to your Firebase account yet (or previously signed in with Google), verify once with Google below to activate this password.'
+      ) as Error & { authCode?: string };
+      error.authCode = code;
+      throw error;
     }
     throw err;
   }
@@ -112,6 +128,13 @@ export async function resendVerificationEmail(): Promise<void> {
     throw new Error('No active signed-in session found.');
   }
   await sendEmailVerification(auth.currentUser);
+}
+
+export async function reloadCurrentUserSession(): Promise<User | null> {
+  if (!auth?.currentUser) return null;
+  await auth.currentUser.reload();
+  await auth.currentUser.getIdToken(true);
+  return auth.currentUser;
 }
 
 export async function registerWithEmail(
@@ -127,10 +150,10 @@ export async function registerWithEmail(
     const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
     await updateProfile(result.user, { displayName: fullName.trim() });
     sendEmailVerification(result.user).catch(() => {});
-    await ensureUserProfile(result.user, {
+    void ensureUserProfile(result.user, {
       fullName: fullName.trim(),
       phone: phone.trim(),
-    });
+    }).catch(() => {});
     return result.user;
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code ?? '';
@@ -158,10 +181,13 @@ export async function logoutUser(): Promise<void> {
 }
 
 export async function signInAdminWithGoogle(rememberMe = true): Promise<User | null> {
-  const signedInUser = await signInWithGoogle(rememberMe);
+  const signedInUser = await signInWithGoogle(rememberMe, { skipProfileSync: true });
   if (signedInUser && !isAuthorizedAdminEmail(signedInUser.email)) {
     await logoutUser();
     throw new Error(ADMIN_ACCESS_DENIED_MESSAGE);
+  }
+  if (signedInUser) {
+    void ensureUserProfile(signedInUser).catch(() => {});
   }
   return signedInUser;
 }
@@ -182,6 +208,79 @@ export async function requestAdminPasswordReset(email: string): Promise<void> {
     throw new Error(ADMIN_ACCESS_DENIED_MESSAGE);
   }
   await requestPasswordReset(email);
+}
+
+async function linkOrUpdatePasswordForUser(
+  user: User,
+  newPassword: string
+): Promise<'linked' | 'updated'> {
+  if (!user.email) {
+    throw new Error('Signed-in admin account does not have an email address.');
+  }
+  const hasPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
+  try {
+    if (hasPasswordProvider) {
+      await updatePassword(user, newPassword);
+      return 'updated';
+    }
+    const credential = EmailAuthProvider.credential(user.email, newPassword);
+    await linkWithCredential(user, credential);
+    return 'linked';
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/provider-already-linked' || code === 'auth/credential-already-in-use') {
+      await updatePassword(user, newPassword);
+      return 'updated';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'Email/Password sign-in is disabled in Firebase Console. Open Firebase Console → Authentication → Sign-in method, enable Email/Password, and try again.'
+      );
+    }
+    if (code === 'auth/weak-password') {
+      throw new Error('Password is too weak. Please choose a password with at least 6 characters.');
+    }
+    throw err;
+  }
+}
+
+export async function verifyWithGoogleAndSetAdminPassword(
+  newPassword: string,
+  rememberMe = true
+): Promise<{ user: User | null; action?: 'linked' | 'updated'; redirected?: boolean }> {
+  if (newPassword.length < 6) {
+    throw new Error('Password must be at least 6 characters.');
+  }
+  const signedInUser = await signInAdminWithGoogle(rememberMe);
+  if (!signedInUser) {
+    return { user: null, redirected: true };
+  }
+  const action = await linkOrUpdatePasswordForUser(signedInUser, newPassword);
+  return { user: signedInUser, action };
+}
+
+export async function setOrUpdateCurrentAdminPassword(
+  newPassword: string
+): Promise<'linked' | 'updated'> {
+  if (!isFirebaseConfigured || !auth?.currentUser) {
+    throw new Error('You must be signed in as an administrator to update your password.');
+  }
+  if (!isAuthorizedAdminEmail(auth.currentUser.email)) {
+    throw new Error(ADMIN_ACCESS_DENIED_MESSAGE);
+  }
+  if (newPassword.length < 6) {
+    throw new Error('Password must be at least 6 characters.');
+  }
+  try {
+    return await linkOrUpdatePasswordForUser(auth.currentUser, newPassword);
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/requires-recent-login') {
+      await reauthenticateWithPopup(auth.currentUser, googleProvider);
+      return linkOrUpdatePasswordForUser(auth.currentUser, newPassword);
+    }
+    throw err;
+  }
 }
 
 export async function checkIsAdmin(user: User | null): Promise<boolean> {

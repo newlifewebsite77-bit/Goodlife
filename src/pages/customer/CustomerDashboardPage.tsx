@@ -59,7 +59,7 @@ export const CustomerDashboardPage: React.FC = () => {
 
   useEffect(() => {
     if (!authReady) return;
-    if (!user) {
+    if (!user || !user.emailVerified) {
       setAppointments([]);
       setLoadingBookings(false);
       return;

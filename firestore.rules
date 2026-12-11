@@ -34,6 +34,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Single authorized administrator (verified email required to prevent spoofing)
     function isBootstrappedAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'dinanath8899kumar@gmail.com';
     }
@@ -153,6 +154,15 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSocialLinks(links) {
+      return links is map
+        && links.keys().hasOnly(['facebook', 'instagram', 'linkedin', 'youtube'])
+        && (!('facebook' in links) || (links.facebook is string && links.facebook.size() <= 300))
+        && (!('instagram' in links) || (links.instagram is string && links.instagram.size() <= 300))
+        && (!('linkedin' in links) || (links.linkedin is string && links.linkedin.size() <= 300))
+        && (!('youtube' in links) || (links.youtube is string && links.youtube.size() <= 300));
+    }
+
     function isValidBusinessSettings(data) {
       return data.keys().hasAll([
           'businessName', 'tagline', 'logoUrl', 'phone', 'whatsappCountryCode',
@@ -195,7 +205,7 @@ service cloud.firestore {
         && data.bookingLeadTimeHours is number && data.bookingLeadTimeHours >= 0 && data.bookingLeadTimeHours <= 168
         && data.branches is list && data.branches.size() <= 20
         && (data.branches.size() == 0 || data.branches[0] is string)
-        && data.socialLinks is map
+        && isValidSocialLinks(data.socialLinks)
         && data.trustStripItems is list && data.trustStripItems.size() <= 8
         && (data.trustStripItems.size() == 0 || data.trustStripItems[0] is string)
         && data.updatedAt is timestamp;
@@ -248,10 +258,10 @@ service cloud.firestore {
     // Collection Match Blocks
     // -------------------------------------------------------------------------
 
-    // 1. Users (PII Strictly Isolated to Owner or Admin)
+    // 1. Users (Patient PII strictly isolated to verified owner or verified admin)
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isBootstrappedAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
@@ -271,10 +281,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // 2. Admins Registry (Zero Self-Escalation)
+    // 2. Admins Registry (Reserved; zero self-escalation)
     match /admins/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidId(userId)
         && isValidAdminDoc(incoming(), userId)
@@ -287,21 +297,22 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // 3. Appointments (Public Valid Create; Owner/Admin Read; Tiered Update)
+    // 3. Appointments (Public Valid Create; Owner/Admin Read Only; Tiered Update)
     match /appointments/{appointmentId} {
       allow get: if isVerifiedUser() && isValidId(appointmentId)
         && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isVerifiedUser()
-        && (isBootstrappedAdmin() || resource.data.userId == request.auth.uid);
+        && (isAdmin() || resource.data.userId == request.auth.uid);
       allow create: if isValidId(appointmentId)
         && isValidAppointment(incoming())
+        && appointmentId == incoming().bookingId.lower()
         && incoming().status == 'Pending'
         && incoming().adminNotes == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
           (isVerifiedUser() && incoming().userId == request.auth.uid) ||
-          (!isSignedIn() && incoming().userId == '')
+          (!isVerifiedUser() && incoming().userId == '')
         );
       allow update: if isVerifiedUser()
         && isValidId(appointmentId)
@@ -312,11 +323,11 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Admin full workflow control (including terminal override)
+          // Tier 1: Admin full workflow control (status, schedule, notes, branch)
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'appointmentDate', 'appointmentTime', 'adminNotes', 'branch', 'updatedAt'
           ])) ||
-          // Tier 2: Customer cancellation request ONLY (locked once Completed/Cancelled)
+          // Tier 2: Verified patient cancellation request ONLY (locked once Completed/Cancelled)
           (existing().userId == request.auth.uid
             && existing().status in ['Pending', 'Confirmed']
             && incoming().status == 'Cancellation Requested'
@@ -325,10 +336,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(appointmentId);
     }
 
-    // 4. Diagnostic Services Catalogue (Public Read; Admin Write)
+    // 4. Diagnostic Services & Prices (Public Read Published Only; Admin Full CRUD)
     match /services/{serviceId} {
-      allow get: if isValidId(serviceId);
-      allow list: if true;
+      allow get: if isValidId(serviceId) && (existing().active == true || isAdmin());
+      allow list: if isAdmin() || resource.data.active == true;
       allow create: if isAdmin()
         && isValidId(serviceId)
         && isValidService(incoming(), serviceId)
@@ -343,7 +354,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(serviceId);
     }
 
-    // 5. Gallery (Public Read; Admin Write)
+    // 5. Clinic Gallery (Public Read; Admin Full CRUD)
     match /gallery/{itemId} {
       allow get: if isValidId(itemId);
       allow list: if true;
@@ -360,9 +371,9 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(itemId);
     }
 
-    // 6. Business Settings (Public Read of Config; Admin Write)
+    // 6. Business Settings / Website Content (Public Read of 'main' Config; Admin Full CRUD)
     match /businessSettings/{settingId} {
-      allow get: if isValidId(settingId);
+      allow get: if settingId == 'main' || (isAdmin() && isValidId(settingId));
       allow list: if false;
       allow create: if isAdmin()
         && isValidId(settingId)
@@ -375,12 +386,12 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(settingId);
     }
 
-    // 7. Notifications (Admin or Verified Owner Only)
+    // 7. Notifications (Reserved; Admin or Verified Recipient Only)
     match /notifications/{notificationId} {
       allow get: if isVerifiedUser() && isValidId(notificationId)
         && (isAdmin() || existing().recipientUserId == request.auth.uid);
       allow list: if isVerifiedUser()
-        && (isBootstrappedAdmin() || resource.data.recipientUserId == request.auth.uid);
+        && (isAdmin() || resource.data.recipientUserId == request.auth.uid);
       allow create: if isVerifiedUser()
         && isValidId(notificationId)
         && isValidNotification(incoming())
@@ -400,10 +411,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(notificationId);
     }
 
-    // 8. Activity Logs (Admin Append-Only Audit Trail)
+    // 8. Activity Logs (Admin Append-Only Immutable Audit Trail)
     match /activityLogs/{logId} {
       allow get: if isAdmin() && isValidId(logId);
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidId(logId)
         && isValidActivityLog(incoming())
@@ -411,10 +422,10 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 9. Contact Inquiries (Public Valid Create; Admin Manage)
+    // 9. Contact Inquiries (Public Valid Create; Admin Manage Only)
     match /contactInquiries/{inquiryId} {
       allow get: if isAdmin() && isValidId(inquiryId);
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(inquiryId)
         && isValidContactInquiry(incoming())
         && incoming().status == 'New'

@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider } from './contexts/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PublicLayout } from './components/PublicLayout';
-import { AdminLayout } from './components/AdminLayout';
 
 // Public & Customer Pages
 import { HomePage } from './pages/public/HomePage';
@@ -18,14 +17,37 @@ import { LoginRegisterPage } from './pages/auth/LoginRegisterPage';
 import { AdminLoginPage } from './pages/auth/AdminLoginPage';
 import { CustomerDashboardPage } from './pages/customer/CustomerDashboardPage';
 
-// Admin Pages
-import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
-import { AdminAppointmentsPage } from './pages/admin/AdminAppointmentsPage';
-import { AdminUsersPage } from './pages/admin/AdminUsersPage';
-import { AdminServicesPage } from './pages/admin/AdminServicesPage';
-import { AdminGalleryPage } from './pages/admin/AdminGalleryPage';
-import { AdminReportsPage } from './pages/admin/AdminReportsPage';
-import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
+// Lazy-loaded Admin Console (keeps Recharts & XLSX out of the public visitor bundle)
+const AdminLayout = lazy(() =>
+  import('./components/AdminLayout').then((m) => ({ default: m.AdminLayout }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const AdminAppointmentsPage = lazy(() =>
+  import('./pages/admin/AdminAppointmentsPage').then((m) => ({ default: m.AdminAppointmentsPage }))
+);
+const AdminUsersPage = lazy(() =>
+  import('./pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage }))
+);
+const AdminServicesPage = lazy(() =>
+  import('./pages/admin/AdminServicesPage').then((m) => ({ default: m.AdminServicesPage }))
+);
+const AdminGalleryPage = lazy(() =>
+  import('./pages/admin/AdminGalleryPage').then((m) => ({ default: m.AdminGalleryPage }))
+);
+const AdminReportsPage = lazy(() =>
+  import('./pages/admin/AdminReportsPage').then((m) => ({ default: m.AdminReportsPage }))
+);
+const AdminSettingsPage = lazy(() =>
+  import('./pages/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage }))
+);
+
+const RouteLoadingFallback: React.FC = () => (
+  <div className="min-h-screen bg-[#F4F8FC] flex items-center justify-center p-6">
+    <div className="text-sm font-medium text-[#4A5568]">Loading GOOD SCAN IMAGING...</div>
+  </div>
+);
 
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
@@ -67,41 +89,43 @@ export default function App() {
             </div>
           )}
 
-          <Routes>
-            {/* Public Website & Customer Portal */}
-            <Route element={<PublicLayout />}>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="/services" element={<ServicesPage />} />
-              <Route path="/services/:id" element={<ServiceDetailPage />} />
-              <Route path="/gallery" element={<GalleryPage />} />
-              <Route path="/book" element={<BookAppointmentPage />} />
-              <Route path="/contact" element={<ContactPage />} />
-              <Route path="/login" element={<LoginRegisterPage />} />
-              <Route path="/register" element={<LoginRegisterPage />} />
-              <Route path="/dashboard" element={<CustomerDashboardPage />} />
-              <Route path="/privacy" element={<PrivacyPolicyPage />} />
-              <Route path="/terms" element={<TermsPage />} />
-            </Route>
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes>
+              {/* Public Website & Customer Portal */}
+              <Route element={<PublicLayout />}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/services" element={<ServicesPage />} />
+                <Route path="/services/:id" element={<ServiceDetailPage />} />
+                <Route path="/gallery" element={<GalleryPage />} />
+                <Route path="/book" element={<BookAppointmentPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/login" element={<LoginRegisterPage />} />
+                <Route path="/register" element={<LoginRegisterPage />} />
+                <Route path="/dashboard" element={<CustomerDashboardPage />} />
+                <Route path="/privacy" element={<PrivacyPolicyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+              </Route>
 
-            {/* Standalone Admin Sign-In */}
-            <Route path="/admin/login" element={<AdminLoginPage />} />
+              {/* Standalone Admin Sign-In */}
+              <Route path="/admin/login" element={<AdminLoginPage />} />
 
-            {/* Protected Admin Dashboard Console */}
-            <Route path="/admin" element={<AdminLayout />}>
-              <Route index element={<Navigate to="/admin/dashboard" replace />} />
-              <Route path="dashboard" element={<AdminDashboardPage />} />
-              <Route path="appointments" element={<AdminAppointmentsPage />} />
-              <Route path="users" element={<AdminUsersPage />} />
-              <Route path="services" element={<AdminServicesPage />} />
-              <Route path="gallery" element={<AdminGalleryPage />} />
-              <Route path="reports" element={<AdminReportsPage />} />
-              <Route path="settings" element={<AdminSettingsPage />} />
-            </Route>
+              {/* Protected Admin Dashboard Console */}
+              <Route path="/admin" element={<AdminLayout />}>
+                <Route index element={<Navigate to="/admin/dashboard" replace />} />
+                <Route path="dashboard" element={<AdminDashboardPage />} />
+                <Route path="appointments" element={<AdminAppointmentsPage />} />
+                <Route path="users" element={<AdminUsersPage />} />
+                <Route path="services" element={<AdminServicesPage />} />
+                <Route path="gallery" element={<AdminGalleryPage />} />
+                <Route path="reports" element={<AdminReportsPage />} />
+                <Route path="settings" element={<AdminSettingsPage />} />
+              </Route>
 
-            {/* Fallback */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+              {/* Fallback */}
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AppProvider>
     </ErrorBoundary>

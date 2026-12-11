@@ -2,10 +2,13 @@ import {
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -16,15 +19,20 @@ import { sanitizeString } from '../utils/bookingLogic';
 import { handleFirestoreError, OperationType } from '../utils/firestoreError';
 
 export function subscribeServices(
-  onData: (services: DiagnosticService[], fromFirestore: boolean) => void
+  onData: (services: DiagnosticService[], fromFirestore: boolean) => void,
+  includeInactive = false
 ): Unsubscribe {
   if (!isFirebaseConfigured || !db) {
     onData(DEFAULT_SERVICES, false);
     return () => {};
   }
   const path = 'services';
+  const servicesQuery = includeInactive
+    ? query(collection(db, path), limit(200))
+    : query(collection(db, path), where('active', '==', true), limit(200));
+
   return onSnapshot(
-    collection(db, path),
+    servicesQuery,
     (snapshot) => {
       if (snapshot.empty) {
         onData(DEFAULT_SERVICES, false);

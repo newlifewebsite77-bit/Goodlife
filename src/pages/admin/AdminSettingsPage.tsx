@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Save, RotateCcw, Upload, CheckCircle2, Info } from 'lucide-react';
+import { Save, RotateCcw, Upload, CheckCircle2, Info, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { DEFAULT_BUSINESS_SETTINGS } from '../../config/businessConfig';
 import { logAdminActivity, saveBusinessSettings } from '../../services/settingsService';
 import { uploadMediaToStorage } from '../../services/galleryService';
+import { setOrUpdateCurrentAdminPassword } from '../../services/authService';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import type { BusinessSettings } from '../../types';
 
@@ -18,11 +19,16 @@ const ALL_WEEKDAYS = [
 ];
 
 export const AdminSettingsPage: React.FC = () => {
-  const { settings } = useApp();
+  const { settings, user } = useApp();
   const [form, setForm] = useState<BusinessSettings>(settings);
   const [timeSlotsText, setTimeSlotsText] = useState(settings.timeSlots.join('\n'));
   const [branchesText, setBranchesText] = useState(settings.branches.join('\n'));
   const [trustStripText, setTrustStripText] = useState(settings.trustStripItems.join('\n'));
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -126,7 +132,35 @@ export const AdminSettingsPage: React.FC = () => {
     }
   };
 
+  const handleUpdateAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPassword(true);
+    setPasswordNotice(null);
+    setPasswordError(null);
+    try {
+      const action = await setOrUpdateCurrentAdminPassword(newAdminPassword);
+      setNewAdminPassword('');
+      setShowAdminPassword(false);
+      setPasswordNotice(
+        action === 'linked'
+          ? 'Email & password sign-in is now linked to your admin account. You can sign in using either Google or your email & password.'
+          : 'Your admin password has been updated in Firebase Authentication.'
+      );
+    } catch (err) {
+      setPasswordError(
+        err instanceof Error ? err.message : 'Unable to save admin password.'
+      );
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const hasPasswordLinked = Boolean(
+    user?.providerData.some((provider) => provider.providerId === 'password')
+  );
+
   return (
+    <div className="space-y-6">
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -570,5 +604,77 @@ export const AdminSettingsPage: React.FC = () => {
         onCancel={() => setResetConfirmOpen(false)}
       />
     </form>
+
+    {/* Admin Account Email & Password Login Setup */}
+    <section className="bg-white border border-[#E2EAF4] rounded-xl p-6 space-y-4">
+      <div className="flex items-center justify-between gap-4 pb-2 border-b border-[#EEF3F9]">
+        <div className="flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-[#1677D2]" />
+          <h2 className="font-display text-base font-bold text-[#102C54]">
+            Admin Email &amp; Password Sign-In
+          </h2>
+        </div>
+        <span className="text-xs font-medium text-[#4A5568]">
+          {hasPasswordLinked ? 'Password linked' : 'Google-only (no password linked yet)'}
+        </span>
+      </div>
+
+      <p className="text-xs text-[#718096] leading-relaxed">
+        Signed in as <strong className="text-[#102C54]">{user?.email}</strong>. Set or update your Firebase Authentication password here so you can log in with either Google or Email &amp; Password.
+      </p>
+
+      {passwordNotice && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-lg text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{passwordNotice}</span>
+        </div>
+      )}
+
+      {passwordError && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-xs">
+          {passwordError}
+        </div>
+      )}
+
+      <form onSubmit={handleUpdateAdminPassword} className="flex flex-col sm:flex-row gap-3 items-end">
+        <div className="flex-1 w-full">
+          <label htmlFor="settings-admin-password" className="block text-xs font-semibold text-[#102C54] mb-1">
+            {hasPasswordLinked ? 'New Admin Password' : 'Set Admin Password'}
+          </label>
+          <div className="relative">
+            <input
+              id="settings-admin-password"
+              type={showAdminPassword ? 'text' : 'password'}
+              minLength={6}
+              required
+              value={newAdminPassword}
+              onChange={(e) => setNewAdminPassword(e.target.value)}
+              placeholder="Enter password (minimum 6 characters)"
+              className="w-full px-3 pr-10 py-2 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowAdminPassword((prev) => !prev)}
+              aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[#718096] hover:text-[#102C54]"
+            >
+              {showAdminPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+        <button
+          type="submit"
+          disabled={savingPassword}
+          className="px-4 py-2 text-sm font-semibold text-white bg-[#102C54] hover:bg-[#0A1D3A] rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap"
+        >
+          {savingPassword
+            ? 'Saving...'
+            : hasPasswordLinked
+            ? 'Update Admin Password'
+            : 'Activate Password Login'}
+        </button>
+      </form>
+    </section>
+    </div>
   );
 };

@@ -16,6 +16,7 @@ import {
   requestAdminPasswordReset,
   resendVerificationEmail,
   signInAdminWithGoogle,
+  verifyWithGoogleAndSetAdminPassword,
 } from '../../services/authService';
 import { isAuthorizedAdminEmail } from '../../utils/adminAuth';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
@@ -32,7 +33,7 @@ function loadRememberedAdminEmail(): string {
 }
 
 export const AdminLoginPage: React.FC = () => {
-  const { user, isAdmin, authReady, settings } = useApp();
+  const { user, isAdmin, authReady, firebaseConfigured, settings, refreshAuthSession } = useApp();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState<string>(() => loadRememberedAdminEmail());
@@ -43,6 +44,7 @@ export const AdminLoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [canLinkPasswordViaGoogle, setCanLinkPasswordViaGoogle] = useState(false);
 
   useEffect(() => {
     if (authReady && user && isAdmin) {
@@ -66,10 +68,38 @@ export const AdminLoginPage: React.FC = () => {
     setLoading(true);
     setError(null);
     setInfo(null);
+    setCanLinkPasswordViaGoogle(false);
     try {
       await signInAdminWithGoogle(rememberMe);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Admin sign-in failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyGoogleAndLinkPassword = async () => {
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters to link with Firebase Authentication.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setInfo(null);
+    try {
+      persistRememberedEmail(email, rememberMe);
+      const result = await verifyWithGoogleAndSetAdminPassword(password, rememberMe);
+      if (result.redirected) return;
+      setCanLinkPasswordViaGoogle(false);
+      await refreshAuthSession();
+      setInfo(
+        result.action === 'linked'
+          ? 'Email & password sign-in is now activated on your verified admin account. Redirecting to Admin Console...'
+          : 'Your admin password has been updated in Firebase Authentication. Redirecting to Admin Console...'
+      );
+      navigate('/admin/dashboard', { replace: true });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to link password with Google.');
     } finally {
       setLoading(false);
     }
@@ -80,6 +110,7 @@ export const AdminLoginPage: React.FC = () => {
     setLoading(true);
     setError(null);
     setInfo(null);
+    setCanLinkPasswordViaGoogle(false);
     try {
       if (resetMode) {
         if (!email.trim()) {
@@ -94,7 +125,20 @@ export const AdminLoginPage: React.FC = () => {
         await loginAdminWithEmail(email, password, rememberMe);
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Admin sign-in failed.');
+      const message = err instanceof Error ? err.message : 'Admin sign-in failed.';
+      const code = (err as { authCode?: string; code?: string })?.authCode ?? (err as { code?: string })?.code ?? '';
+      setError(message);
+      if (
+        !resetMode &&
+        isAuthorizedAdminEmail(email) &&
+        password.length >= 6 &&
+        (code === 'auth/invalid-credential' ||
+          code === 'auth/wrong-password' ||
+          code === 'auth/user-not-found' ||
+          message.includes('Invalid email or password'))
+      ) {
+        setCanLinkPasswordViaGoogle(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -119,9 +163,27 @@ export const AdminLoginPage: React.FC = () => {
     setInfo(null);
     try {
       await resendVerificationEmail();
-      setInfo('Verification email sent. Verify your inbox, then reload this page.');
+      setInfo('Verification email sent. Open the link in your inbox, then click "I\'ve Verified — Continue".');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to send verification email.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    setLoading(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const verifiedAdmin = await refreshAuthSession();
+      if (verifiedAdmin) {
+        navigate('/admin/dashboard', { replace: true });
+      } else {
+        setError('Your email is still pending verification. Please click the verification link sent to your inbox, then try again.');
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to refresh verification status.');
     } finally {
       setLoading(false);
     }
@@ -148,15 +210,32 @@ export const AdminLoginPage: React.FC = () => {
           Restricted to authorized {settings.businessName} administrators only. Sign in directly with Google or use your admin email &amp; password below.
         </p>
 
+        {!firebaseConfigured && (
+          <div
+            role="alert"
+            className="mb-5 p-3.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 leading-relaxed"
+          >
+            Firebase Web API key secret is not connected yet. Save your Firebase Web API key under <strong>Settings → Secrets</strong> (and Vercel Environment Variables) as <code className="font-mono font-semibold">FIREBASE_API_KEY</code> or <code className="font-mono font-semibold">VITE_FIREBASE_API_KEY</code>, then reload.
+          </div>
+        )}
+
         {isUnverifiedBootstrappedAdmin && user && (
           <div
             role="alert"
             className="mb-5 p-3.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-2.5"
           >
             <p>
-              Signed in as <strong>{user.email}</strong>, but your email address is not verified yet. Please verify your email or sign in directly with Google to open the Admin Console.
+              Signed in as <strong>{user.email}</strong>, but your email address is not verified yet. Click <strong>Resend Verification Email</strong>, open the link in your inbox, then click <strong>I&apos;ve Verified — Continue</strong>.
             </p>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleCheckVerification}
+                disabled={loading}
+                className="px-3 py-1.5 bg-[#1677D2] text-white font-semibold rounded-md hover:bg-[#115FA8] disabled:opacity-60"
+              >
+                I&apos;ve Verified — Continue
+              </button>
               <button
                 type="button"
                 onClick={handleResendVerification}
@@ -204,10 +283,28 @@ export const AdminLoginPage: React.FC = () => {
         {error && (
           <div
             role="alert"
-            className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 flex items-start gap-2"
+            className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 space-y-3"
           >
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+            {canLinkPasswordViaGoogle && (
+              <div className="pt-2 border-t border-red-200/80 space-y-2">
+                <p className="text-[11px] text-red-900 leading-relaxed">
+                  First time using this password? Verify once with Google as{' '}
+                  <strong>{email.trim()}</strong> to save this exact password in Firebase Authentication for future email &amp; password logins.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleVerifyGoogleAndLinkPassword}
+                  disabled={loading}
+                  className="w-full py-2 px-3 bg-[#1677D2] hover:bg-[#115FA8] text-white text-xs font-semibold rounded-md transition-colors disabled:opacity-60"
+                >
+                  {loading ? 'Verifying with Google...' : 'Verify with Google & Activate This Password'}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -253,7 +350,10 @@ export const AdminLoginPage: React.FC = () => {
                 autoComplete="username"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setCanLinkPasswordViaGoogle(false);
+                }}
                 placeholder="admin@example.com"
                 className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
               />
@@ -277,7 +377,10 @@ export const AdminLoginPage: React.FC = () => {
                   autoComplete="current-password"
                   required
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setCanLinkPasswordViaGoogle(false);
+                  }}
                   placeholder="Enter admin password"
                   className="w-full pl-9 pr-11 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
                 />

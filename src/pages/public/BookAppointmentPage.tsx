@@ -143,7 +143,8 @@ export const BookAppointmentPage: React.FC = () => {
             Firebase Setup Required for Live Bookings
           </h1>
           <p className="text-sm text-[#4A5568] leading-relaxed">
-            Firebase is not configured yet. Configure <code>firebase-applet-config.json</code> and Firestore rules so appointment requests are securely persisted.
+            Firebase is not connected yet. Add your Firebase Web API key as{' '}
+            <code>FIREBASE_API_KEY</code> (or <code>VITE_FIREBASE_API_KEY</code>) in Settings → Secrets and publish Firestore rules so appointment requests are securely persisted.
           </p>
         </div>
       </div>

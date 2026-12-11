@@ -4,10 +4,10 @@
 
 1. **Identity Isolation (PII)**: `users/{userId}` and `appointments/{appointmentId}` contain PII (email, phone, customer name). Only the document owner (`request.auth.uid`) or a verified admin (`isAdmin()`) may read or list these documents.
 2. **Zero Self-Assigned Admin Roles**: No non-admin user may write to `/admins/{userId}` or inject `role`/`isAdmin` fields into `/users/{userId}`.
-3. **Public Booking Integrity**: Public booking creation (`appointments/{appointmentId}`) MUST enforce `status == 'Pending'`, `adminNotes == ''`, valid `bookingId` regex (`^GSI-[0-9]{8}-[A-Z0-9]{4,8}$`), bounded strings, non-negative `priceAtBooking`, and server timestamp `createdAt == request.time && updatedAt == request.time`. If signed in, `userId` must match `request.auth.uid`; if unauthenticated guest, `userId` must be `""`.
+3. **Public Booking Integrity**: Public booking creation (`appointments/{appointmentId}`) MUST enforce `appointmentId == bookingId.lower()`, `status == 'Pending'`, `adminNotes == ''`, valid `bookingId` regex (`^GSI-[0-9]{8}-[A-Z0-9]{4,8}$`), bounded strings, non-negative `priceAtBooking`, and server timestamp `createdAt == request.time && updatedAt == request.time`. If email-verified signed-in user, `userId` must match `request.auth.uid`; if unauthenticated or unverified guest, `userId` must be `""`.
 4. **Price Snapshot & Immutability**: Once an appointment is created, `bookingId`, `userId`, `priceAtBooking`, and `createdAt` are immutable across updates.
 5. **Customer Cancellation Guard & Terminal State Lock**: Customers may ONLY transition their own booking from `Pending` or `Confirmed` to `Cancellation Requested` (updating only `['status', 'updatedAt']`). Customers may NEVER set `status` to `Confirmed` or `Completed`, modify `adminNotes`, or modify a `Completed`/`Cancelled` booking.
-6. **Catalogue & Settings Governance**: `services`, `gallery`, and `businessSettings` are publicly readable for the storefront, but write/update/delete operations are strictly restricted to verified admins (`isAdmin()`).
+6. **Catalogue & Settings Governance**: Public visitors may ONLY read published services (`active == true`), `gallery` items, and `businessSettings/main` (list disabled). All write/update/delete operations and draft/inactive service reads are strictly restricted to verified admins (`isAdmin()`).
 7. **Immutable Audit Trail**: `activityLogs` are append-only by admins (`allow update, delete: if false`).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)

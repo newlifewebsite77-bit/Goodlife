@@ -1,12 +1,20 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, isFirebaseConfigured } from '../config/firebase';
+import {
+  auth,
+  isFirebaseConfigured,
+  subscribeFirestoreConnection,
+} from '../config/firebase';
 import {
   DEFAULT_BUSINESS_SETTINGS,
   DEFAULT_GALLERY_ITEMS,
   DEFAULT_SERVICES,
 } from '../config/businessConfig';
-import { checkIsAdmin, completeGoogleRedirectIfPending } from '../services/authService';
+import {
+  checkIsAdmin,
+  completeGoogleRedirectIfPending,
+  reloadCurrentUserSession,
+} from '../services/authService';
 import { ensureUserProfile, getUserProfile } from '../services/userService';
 import { subscribeServices, seedDefaultServicesToFirestore } from '../services/serviceService';
 import { subscribeGallery, seedDefaultGalleryToFirestore } from '../services/galleryService';
@@ -19,6 +27,7 @@ interface AppContextValue {
   isAdmin: boolean;
   authReady: boolean;
   firebaseConfigured: boolean;
+  firestoreOffline: boolean;
   services: DiagnosticService[];
   servicesFromFirestore: boolean;
   gallery: GalleryItem[];
@@ -26,6 +35,7 @@ interface AppContextValue {
   settings: BusinessSettings;
   settingsFromFirestore: boolean;
   refreshUserProfile: () => Promise<void>;
+  refreshAuthSession: () => Promise<boolean>;
   initializeDemoDataInFirestore: () => Promise<void>;
 }
 
@@ -36,6 +46,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(!isFirebaseConfigured);
+  const [firestoreOffline, setFirestoreOffline] = useState(false);
 
   const [services, setServices] = useState<DiagnosticService[]>(DEFAULT_SERVICES);
   const [servicesFromFirestore, setServicesFromFirestore] = useState(false);
@@ -45,6 +56,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [settings, setSettings] = useState<BusinessSettings>(DEFAULT_BUSINESS_SETTINGS);
   const [settingsFromFirestore, setSettingsFromFirestore] = useState(false);
+
+  useEffect(() => {
+    return subscribeFirestoreConnection((state) => {
+      setFirestoreOffline(state === 'offline');
+    });
+  }, []);
 
   const refreshUserProfile = useCallback(async () => {
     if (!auth?.currentUser) {
@@ -59,6 +76,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const refreshAuthSession = useCallback(async (): Promise<boolean> => {
+    const refreshed = await reloadCurrentUserSession();
+    setUser(refreshed);
+    if (!refreshed) {
+      setIsAdmin(false);
+      return false;
+    }
+    const adminStatus = await checkIsAdmin(refreshed);
+    setIsAdmin(adminStatus);
+    if (adminStatus) {
+      void ensureUserProfile(refreshed)
+        .then((profile) => setUserProfile(profile))
+        .catch(() => {});
+    }
+    return adminStatus;
+  }, []);
+
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       setAuthReady(true);
@@ -70,17 +104,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (firebaseUser) {
         const adminStatus = await checkIsAdmin(firebaseUser);
         setIsAdmin(adminStatus);
-        try {
-          const profile = await ensureUserProfile(firebaseUser);
-          setUserProfile(profile);
-        } catch {
+        setAuthReady(true);
+        const onAdminRoute =
+          typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
+        if (!onAdminRoute || adminStatus) {
+          void ensureUserProfile(firebaseUser)
+            .then((profile) => setUserProfile(profile))
+            .catch(() => setUserProfile(null));
+        } else {
           setUserProfile(null);
         }
       } else {
         setIsAdmin(false);
         setUserProfile(null);
+        setAuthReady(true);
       }
-      setAuthReady(true);
     });
     return () => unsub();
   }, []);
@@ -89,7 +127,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubServices = subscribeServices((data, fromFs) => {
       setServices(data);
       setServicesFromFirestore(fromFs);
-    });
+    }, isAdmin);
+    return () => {
+      unsubServices();
+    };
+  }, [isAdmin]);
+
+  useEffect(() => {
     const unsubGallery = subscribeGallery((data, fromFs) => {
       setGallery(data);
       setGalleryFromFirestore(fromFs);
@@ -99,7 +143,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSettingsFromFirestore(fromFs);
     });
     return () => {
-      unsubServices();
       unsubGallery();
       unsubSettings();
     };
@@ -128,6 +171,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAdmin,
         authReady,
         firebaseConfigured: isFirebaseConfigured,
+        firestoreOffline,
         services,
         servicesFromFirestore,
         gallery,
@@ -135,6 +179,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settings,
         settingsFromFirestore,
         refreshUserProfile,
+        refreshAuthSession,
         initializeDemoDataInFirestore,
       }}
     >

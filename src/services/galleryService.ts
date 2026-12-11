@@ -2,7 +2,9 @@ import {
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -24,8 +26,9 @@ export function subscribeGallery(
     return () => {};
   }
   const path = 'gallery';
+  const galleryQuery = query(collection(db, path), limit(200));
   return onSnapshot(
-    collection(db, path),
+    galleryQuery,
     (snapshot) => {
       if (snapshot.empty) {
         onData(DEFAULT_GALLERY_ITEMS, false);

@@ -15,6 +15,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
+import { FIREBASE_PROJECT_ID } from '../config/firebase';
 import { logoutUser } from '../services/authService';
 import { BrandLogo } from './BrandLogo';
 
@@ -29,7 +30,7 @@ const ADMIN_NAV = [
 ];
 
 export const AdminLayout: React.FC = () => {
-  const { user, isAdmin, authReady, settings } = useApp();
+  const { user, isAdmin, authReady, firestoreOffline, settings } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -260,6 +261,25 @@ export const AdminLayout: React.FC = () => {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
+          {firestoreOffline && (
+            <div
+              role="alert"
+              className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs sm:text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <span>
+                Firestore database <code className="font-mono font-semibold">(default)</code> was not found in Firebase project{' '}
+                <code className="font-mono font-semibold">{FIREBASE_PROJECT_ID}</code>. Create the Firestore database and publish your security rules in Firebase Console to enable live bookings and admin saves.
+              </span>
+              <a
+                href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/firestore`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 px-3.5 py-2 bg-[#102C54] text-white text-xs font-semibold rounded-lg hover:bg-[#0A1D3A] transition-colors text-center"
+              >
+                Open Firestore Console
+              </a>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

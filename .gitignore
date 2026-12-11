@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+.vercel/
+.playwright-cli/
+.gmp_cache/
+public/assets/aistudio/
+
