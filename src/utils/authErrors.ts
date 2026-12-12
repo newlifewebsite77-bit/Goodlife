@@ -101,9 +101,9 @@ export function mapFirebaseAuthError(
       return {
         code,
         message:
-          'Invalid email or password. If you have not linked this password to your Firebase account yet (or previously signed in with Google), verify once with Google below to activate this password.',
+          'Invalid email or password. Please check your credentials or use "Forgot / Set password?" below to reset your password.',
         shouldFallbackToRedirect: false,
-        canLinkPassword: true,
+        canLinkPassword: false,
       };
     case 'auth/too-many-requests':
       return {

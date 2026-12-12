@@ -16,7 +16,7 @@ import { BookingSuccessModal } from '../../components/BookingSuccessModal';
 
 export const BookAppointmentPage: React.FC = () => {
   const { services, settings, user, userProfile, firebaseConfigured } = useApp();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const activeServices = useMemo(() => services.filter((s) => s.active), [services]);
   const preselectedServiceId = searchParams.get('service') || '';
@@ -35,12 +35,12 @@ export const BookAppointmentPage: React.FC = () => {
 
   const todayIso = new Date().toISOString().slice(0, 10);
 
-  const [values, setValues] = useState<BookingFormValues>({
+  const buildFreshFormValues = (serviceId = ''): BookingFormValues => ({
     customerName: '',
     phone: '',
     email: '',
-    serviceId: defaultServiceId,
-    appointmentDate: todayIso,
+    serviceId,
+    appointmentDate: new Date().toISOString().slice(0, 10),
     appointmentTime: settings.timeSlots[0] || '09:30 AM',
     age: '',
     gender: '',
@@ -49,15 +49,22 @@ export const BookAppointmentPage: React.FC = () => {
     additionalMessage: '',
   });
 
+  const [values, setValues] = useState<BookingFormValues>(() =>
+    buildFreshFormValues(defaultServiceId)
+  );
+
   const [errors, setErrors] = useState<BookingValidationErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submittedAppointment, setSubmittedAppointment] = useState<Appointment | null>(null);
   const lastSubmittedRef = useRef<{ sig: string; at: number } | null>(null);
+  const appliedUrlServiceRef = useRef(Boolean(defaultServiceId));
+  const appliedProfilePrefillRef = useRef(false);
 
-  // Pre-fill signed-in user profile details gently without overwriting edits
+  // Pre-fill signed-in user profile details once on load without re-filling after form reset
   useEffect(() => {
-    if (user || userProfile) {
+    if (!appliedProfilePrefillRef.current && (user || userProfile)) {
+      appliedProfilePrefillRef.current = true;
       setValues((prev) => ({
         ...prev,
         customerName: prev.customerName || userProfile?.fullName || user?.displayName || '',
@@ -70,10 +77,22 @@ export const BookAppointmentPage: React.FC = () => {
   }, [user, userProfile]);
 
   useEffect(() => {
-    if (defaultServiceId && !values.serviceId) {
+    if (!appliedUrlServiceRef.current && defaultServiceId && !values.serviceId) {
+      appliedUrlServiceRef.current = true;
       setValues((prev) => ({ ...prev, serviceId: defaultServiceId }));
     }
   }, [defaultServiceId, values.serviceId]);
+
+  const resetBookingForm = () => {
+    appliedUrlServiceRef.current = true;
+    appliedProfilePrefillRef.current = true;
+    setValues(buildFreshFormValues(''));
+    setErrors({});
+    setSubmitError(null);
+    if (searchParams.has('service') || searchParams.has('category')) {
+      setSearchParams({}, { replace: true });
+    }
+  };
 
   const selectedService = useMemo(
     () => activeServices.find((s) => s.id === values.serviceId) || null,
@@ -123,6 +142,7 @@ export const BookAppointmentPage: React.FC = () => {
       const saved = await createAppointment(values, selectedService);
       lastSubmittedRef.current = { sig, at: Date.now() };
       setSubmittedAppointment(saved);
+      resetBookingForm();
     } catch (err: unknown) {
       setSubmitError(
         err instanceof Error
@@ -524,10 +544,8 @@ export const BookAppointmentPage: React.FC = () => {
         settings={settings}
         onClose={() => {
           setSubmittedAppointment(null);
-          setValues((prev) => ({
-            ...prev,
-            additionalMessage: '',
-          }));
+          resetBookingForm();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
       />
     </div>

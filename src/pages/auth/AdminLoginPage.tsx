@@ -15,23 +15,12 @@ import {
   logoutUser,
   requestAdminPasswordReset,
   resendVerificationEmail,
-  signInAdminWithGoogle,
-  verifyWithGoogleAndSetAdminPassword,
 } from '../../services/authService';
 import { isAuthorizedAdminEmail } from '../../utils/adminAuth';
 import { logAuthEvent } from '../../utils/authLogger';
-import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 import { BrandLogo } from '../../components/BrandLogo';
 
-const REMEMBER_ADMIN_EMAIL_KEY = 'gsi_remembered_admin_email';
-
-function loadRememberedAdminEmail(): string {
-  try {
-    return window.localStorage.getItem(REMEMBER_ADMIN_EMAIL_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
+const LEGACY_REMEMBER_ADMIN_EMAIL_KEY = 'gsi_remembered_admin_email';
 
 export const AdminLoginPage: React.FC = () => {
   const {
@@ -47,15 +36,24 @@ export const AdminLoginPage: React.FC = () => {
   } = useApp();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState<string>(() => loadRememberedAdminEmail());
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [resetMode, setResetMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [canLinkPasswordViaGoogle, setCanLinkPasswordViaGoogle] = useState(false);
+
+  // Ensure previously saved admin email is cleared and fields start blank on every visit
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem(LEGACY_REMEMBER_ADMIN_EMAIL_KEY);
+    } catch {
+      // Ignore storage errors in private browsing modes
+    }
+    setEmail('');
+    setPassword('');
+  }, []);
 
   useEffect(() => {
     if (authReady && user && isAdmin) {
@@ -69,83 +67,6 @@ export const AdminLoginPage: React.FC = () => {
     }
   }, [authReady, user, isAdmin, navigate]);
 
-  const persistRememberedEmail = (emailValue: string, shouldRemember: boolean) => {
-    try {
-      if (shouldRemember && emailValue.trim()) {
-        window.localStorage.setItem(REMEMBER_ADMIN_EMAIL_KEY, emailValue.trim());
-      } else {
-        window.localStorage.removeItem(REMEMBER_ADMIN_EMAIL_KEY);
-      }
-    } catch {
-      // Ignore storage errors in private browsing modes
-    }
-  };
-
-  const handleGoogleAdminSignIn = async () => {
-    if (loading) return;
-    logAuthEvent('google_button_clicked', {
-      page: '/admin/login',
-      mode: 'admin',
-    });
-    setLoading(true);
-    setError(null);
-    setInfo(null);
-    clearAuthError();
-    setCanLinkPasswordViaGoogle(false);
-    let redirected = false;
-    try {
-      const signedInUser = await signInAdminWithGoogle(rememberMe);
-      if (!signedInUser) {
-        redirected = true;
-        return;
-      }
-      const authorizedAdmin = await syncAuthenticatedUser(signedInUser, true);
-      if (authorizedAdmin) {
-        logAuthEvent('auth_redirect_destination', {
-          uid: signedInUser.uid,
-          isAdmin: true,
-          destination: '/admin/dashboard',
-          reason: 'google_popup_success',
-        });
-        navigate('/admin/dashboard', { replace: true });
-      }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Admin sign-in failed.');
-    } finally {
-      if (!redirected) {
-        setLoading(false);
-      }
-    }
-  };
-
-  const handleVerifyGoogleAndLinkPassword = async () => {
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters to link with Firebase Authentication.');
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setInfo(null);
-    clearAuthError();
-    try {
-      persistRememberedEmail(email, rememberMe);
-      const result = await verifyWithGoogleAndSetAdminPassword(password, rememberMe);
-      if (result.redirected) return;
-      setCanLinkPasswordViaGoogle(false);
-      await refreshAuthSession();
-      setInfo(
-        result.action === 'linked'
-          ? 'Email & password sign-in is now activated on your verified admin account. Redirecting to Admin Console...'
-          : 'Your admin password has been updated in Firebase Authentication. Redirecting to Admin Console...'
-      );
-      navigate('/admin/dashboard', { replace: true });
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to link password with Google.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
@@ -153,7 +74,6 @@ export const AdminLoginPage: React.FC = () => {
     setError(null);
     setInfo(null);
     clearAuthError();
-    setCanLinkPasswordViaGoogle(false);
     try {
       if (resetMode) {
         if (!email.trim()) {
@@ -164,24 +84,22 @@ export const AdminLoginPage: React.FC = () => {
           'Password reset instructions have been sent if an email/password account exists for that address.'
         );
       } else {
-        persistRememberedEmail(email, rememberMe);
-        await loginAdminWithEmail(email, password, rememberMe);
+        const signedInUser = await loginAdminWithEmail(email, password, true);
+        const authorizedAdmin = await syncAuthenticatedUser(signedInUser);
+        setEmail('');
+        setPassword('');
+        if (authorizedAdmin) {
+          logAuthEvent('auth_redirect_destination', {
+            uid: signedInUser.uid,
+            isAdmin: true,
+            destination: '/admin/dashboard',
+            reason: 'email_login_success',
+          });
+          navigate('/admin/dashboard', { replace: true });
+        }
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Admin sign-in failed.';
-      const code = (err as { authCode?: string; code?: string })?.authCode ?? (err as { code?: string })?.code ?? '';
-      setError(message);
-      if (
-        !resetMode &&
-        isAuthorizedAdminEmail(email) &&
-        password.length >= 6 &&
-        (code === 'auth/invalid-credential' ||
-          code === 'auth/wrong-password' ||
-          code === 'auth/user-not-found' ||
-          message.includes('Invalid email or password'))
-      ) {
-        setCanLinkPasswordViaGoogle(true);
-      }
+      setError(err instanceof Error ? err.message : 'Admin sign-in failed.');
     } finally {
       setLoading(false);
     }
@@ -194,6 +112,8 @@ export const AdminLoginPage: React.FC = () => {
     clearAuthError();
     try {
       await logoutUser();
+      setEmail('');
+      setPassword('');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to sign out.');
     } finally {
@@ -252,7 +172,7 @@ export const AdminLoginPage: React.FC = () => {
           <h1 className="font-display font-bold text-xl">Admin Login</h1>
         </div>
         <p className="text-xs text-[#718096] leading-relaxed mb-6">
-          Restricted to authorized {settings.businessName} administrators only. Sign in directly with Google or use your admin email &amp; password below.
+          Restricted to authorized {settings.businessName} administrators only. Sign in with your admin email &amp; password below.
         </p>
 
         {!authReady && (
@@ -337,28 +257,10 @@ export const AdminLoginPage: React.FC = () => {
         {activeError && (
           <div
             role="alert"
-            className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 space-y-3"
+            className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 flex items-start gap-2"
           >
-            <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              <span>{activeError}</span>
-            </div>
-            {canLinkPasswordViaGoogle && (
-              <div className="pt-2 border-t border-red-200/80 space-y-2">
-                <p className="text-[11px] text-red-900 leading-relaxed">
-                  First time using this password? Verify once with Google as{' '}
-                  <strong>{email.trim()}</strong> to save this exact password in Firebase Authentication for future email &amp; password logins.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleVerifyGoogleAndLinkPassword}
-                  disabled={loading}
-                  className="w-full py-2 px-3 bg-[#1677D2] hover:bg-[#115FA8] text-white text-xs font-semibold rounded-md transition-colors disabled:opacity-60"
-                >
-                  {loading ? 'Verifying with Google...' : 'Verify with Google & Activate This Password'}
-                </button>
-              </div>
-            )}
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <span>{activeError}</span>
           </div>
         )}
 
@@ -369,29 +271,7 @@ export const AdminLoginPage: React.FC = () => {
           </div>
         )}
 
-        {!resetMode && (
-          <>
-            <div className="mb-5">
-              <GoogleSignInButton
-                onClick={handleGoogleAdminSignIn}
-                disabled={loading}
-                loading={loading}
-                label={loading ? 'Signing in with Google...' : 'Sign in with Google'}
-              />
-              <p className="text-[11px] text-[#718096] text-center mt-2">
-                Direct verified admin login via Google
-              </p>
-            </div>
-
-            <div className="relative flex items-center my-5">
-              <div className="flex-1 border-t border-[#E2EAF4]" />
-              <span className="px-3 text-[11px] text-[#718096]">or sign in with email &amp; password</span>
-              <div className="flex-1 border-t border-[#E2EAF4]" />
-            </div>
-          </>
-        )}
-
-        <form onSubmit={handleEmailSubmit} autoComplete="on" className="space-y-4">
+        <form onSubmit={handleEmailSubmit} autoComplete="off" className="space-y-4">
           <div>
             <label htmlFor="admin-email" className="block text-xs font-semibold text-[#102C54] mb-1">
               Admin Email
@@ -400,15 +280,12 @@ export const AdminLoginPage: React.FC = () => {
               <Mail className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="admin-email"
-                name="email"
+                name="admin_email"
                 type="email"
-                autoComplete="username"
+                autoComplete="off"
                 required
                 value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setCanLinkPasswordViaGoogle(false);
-                }}
+                onChange={(e) => setEmail(e.target.value)}
                 placeholder="admin@example.com"
                 className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
               />
@@ -427,15 +304,12 @@ export const AdminLoginPage: React.FC = () => {
                 <Lock className="w-4 h-4 text-[#718096] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="admin-password"
-                  name="password"
+                  name="admin_password"
                   type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   required
                   value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setCanLinkPasswordViaGoogle(false);
-                  }}
+                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter admin password"
                   className="w-full pl-9 pr-11 py-2.5 text-sm bg-[#F4F8FC] border border-[#DCE6F2] rounded-lg focus:bg-white focus:border-[#1677D2] focus:outline-none"
                 />
@@ -454,47 +328,20 @@ export const AdminLoginPage: React.FC = () => {
           )}
 
           {!resetMode && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="admin-remember"
-                  className="inline-flex items-center gap-2 text-xs text-[#4A5568] cursor-pointer select-none"
-                >
-                  <input
-                    id="admin-remember"
-                    name="remember"
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setRememberMe(next);
-                      if (!next) {
-                        persistRememberedEmail('', false);
-                      }
-                    }}
-                    className="w-4 h-4 rounded border-[#CBD5E1] text-[#1677D2] focus:ring-[#1677D2]"
-                  />
-                  <span>Remember me on this device</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetMode(true);
-                    setShowPassword(false);
-                    setError(null);
-                    setInfo(null);
-                    clearAuthError();
-                  }}
-                  className="text-xs font-medium text-[#1677D2] hover:underline"
-                >
-                  Forgot / Set password?
-                </button>
-              </div>
-              <p className="text-[11px] text-[#718096]">
-                {rememberMe
-                  ? 'Keeps your admin session signed in on this device and lets your browser securely save your password.'
-                  : 'Session will end when you close this browser tab.'}
-              </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetMode(true);
+                  setShowPassword(false);
+                  setError(null);
+                  setInfo(null);
+                  clearAuthError();
+                }}
+                className="text-xs font-medium text-[#1677D2] hover:underline"
+              >
+                Forgot / Set password?
+              </button>
             </div>
           )}
 
