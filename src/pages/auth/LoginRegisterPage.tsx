@@ -9,11 +9,20 @@ import {
   signInWithGoogle,
 } from '../../services/authService';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
+import { logAuthEvent } from '../../utils/authLogger';
 
 type AuthMode = 'login' | 'register' | 'reset';
 
 export const LoginRegisterPage: React.FC = () => {
-  const { user, isAdmin, settings } = useApp();
+  const {
+    user,
+    isAdmin,
+    authReady,
+    authError,
+    clearAuthError,
+    settings,
+    syncAuthenticatedUser,
+  } = useApp();
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<AuthMode>('login');
@@ -28,28 +37,59 @@ export const LoginRegisterPage: React.FC = () => {
   const [info, setInfo] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user) {
-      navigate(isAdmin ? '/admin/dashboard' : '/dashboard', { replace: true });
+    if (authReady && user) {
+      const destination = isAdmin ? '/admin/dashboard' : '/dashboard';
+      logAuthEvent('auth_redirect_destination', {
+        uid: user.uid,
+        isAdmin,
+        destination,
+        reason: 'auth_state_effect',
+      });
+      navigate(destination, { replace: true });
     }
-  }, [user, isAdmin, navigate]);
+  }, [authReady, user, isAdmin, navigate]);
 
   const handleGoogle = async () => {
+    if (loading) return;
+    logAuthEvent('google_button_clicked', {
+      page: '/login',
+      mode,
+    });
     setLoading(true);
     setError(null);
     setInfo(null);
+    clearAuthError();
+    let redirected = false;
     try {
-      await signInWithGoogle(rememberMe);
+      const signedInUser = await signInWithGoogle(rememberMe);
+      if (!signedInUser) {
+        redirected = true;
+        return;
+      }
+      const authorizedAdmin = await syncAuthenticatedUser(signedInUser);
+      const destination = authorizedAdmin ? '/admin/dashboard' : '/dashboard';
+      logAuthEvent('auth_redirect_destination', {
+        uid: signedInUser.uid,
+        isAdmin: authorizedAdmin,
+        destination,
+        reason: 'google_popup_success',
+      });
+      navigate(destination, { replace: true });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
     } finally {
-      setLoading(false);
+      if (!redirected) {
+        setLoading(false);
+      }
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
     setInfo(null);
+    clearAuthError();
     setLoading(true);
     try {
       if (mode === 'login') {
@@ -74,6 +114,8 @@ export const LoginRegisterPage: React.FC = () => {
     }
   };
 
+  const activeError = error || authError;
+
   return (
     <div className="max-w-md mx-auto px-4 py-14 lg:py-20">
       <div className="bg-white border border-[#DCE6F2] rounded-xl p-6 sm:p-8">
@@ -91,6 +133,14 @@ export const LoginRegisterPage: React.FC = () => {
           </p>
         </div>
 
+        {!authReady && (
+          <div className="py-10 text-center text-xs text-[#718096]">
+            Checking your sign-in session...
+          </div>
+        )}
+
+        {authReady && (
+          <>
         {/* Mode Switcher */}
         <div className="flex items-center gap-1 p-1 bg-[#F4F8FC] rounded-lg mb-6">
           <button
@@ -99,6 +149,7 @@ export const LoginRegisterPage: React.FC = () => {
               setMode('login');
               setError(null);
               setInfo(null);
+              clearAuthError();
             }}
             className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors ${
               mode === 'login' ? 'bg-white text-[#102C54] shadow-sm' : 'text-[#4A5568]'
@@ -112,6 +163,7 @@ export const LoginRegisterPage: React.FC = () => {
               setMode('register');
               setError(null);
               setInfo(null);
+              clearAuthError();
             }}
             className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors ${
               mode === 'register' ? 'bg-white text-[#102C54] shadow-sm' : 'text-[#4A5568]'
@@ -125,6 +177,7 @@ export const LoginRegisterPage: React.FC = () => {
               setMode('reset');
               setError(null);
               setInfo(null);
+              clearAuthError();
             }}
             className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors ${
               mode === 'reset' ? 'bg-white text-[#102C54] shadow-sm' : 'text-[#4A5568]'
@@ -134,13 +187,13 @@ export const LoginRegisterPage: React.FC = () => {
           </button>
         </div>
 
-        {error && (
+        {activeError && (
           <div
             role="alert"
             className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 flex items-start gap-2"
           >
             <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <span>{activeError}</span>
           </div>
         )}
 
@@ -156,7 +209,14 @@ export const LoginRegisterPage: React.FC = () => {
           <GoogleSignInButton
             onClick={handleGoogle}
             disabled={loading}
-            label={mode === 'register' ? 'Continue with Google' : 'Sign in with Google'}
+            loading={loading}
+            label={
+              loading
+                ? 'Signing in with Google...'
+                : mode === 'register'
+                ? 'Continue with Google'
+                : 'Sign in with Google'
+            }
           />
           <p className="text-[11px] text-[#718096] text-center mt-2">
             Recommended · Instant verified sign-in via Firebase Authentication
@@ -295,6 +355,8 @@ export const LoginRegisterPage: React.FC = () => {
               : 'Send Password Reset Email'}
           </button>
         </form>
+          </>
+        )}
 
         <div className="mt-6 pt-5 border-t border-[#EBF2FA] flex items-center justify-between text-xs text-[#718096]">
           <Link to="/book" className="hover:text-[#102C54]">

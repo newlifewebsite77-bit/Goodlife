@@ -19,6 +19,7 @@ import {
   verifyWithGoogleAndSetAdminPassword,
 } from '../../services/authService';
 import { isAuthorizedAdminEmail } from '../../utils/adminAuth';
+import { logAuthEvent } from '../../utils/authLogger';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 import { BrandLogo } from '../../components/BrandLogo';
 
@@ -33,7 +34,17 @@ function loadRememberedAdminEmail(): string {
 }
 
 export const AdminLoginPage: React.FC = () => {
-  const { user, isAdmin, authReady, firebaseConfigured, settings, refreshAuthSession } = useApp();
+  const {
+    user,
+    isAdmin,
+    authReady,
+    authError,
+    clearAuthError,
+    firebaseConfigured,
+    settings,
+    refreshAuthSession,
+    syncAuthenticatedUser,
+  } = useApp();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState<string>(() => loadRememberedAdminEmail());
@@ -48,6 +59,12 @@ export const AdminLoginPage: React.FC = () => {
 
   useEffect(() => {
     if (authReady && user && isAdmin) {
+      logAuthEvent('auth_redirect_destination', {
+        uid: user.uid,
+        isAdmin: true,
+        destination: '/admin/dashboard',
+        reason: 'auth_state_effect',
+      });
       navigate('/admin/dashboard', { replace: true });
     }
   }, [authReady, user, isAdmin, navigate]);
@@ -65,16 +82,39 @@ export const AdminLoginPage: React.FC = () => {
   };
 
   const handleGoogleAdminSignIn = async () => {
+    if (loading) return;
+    logAuthEvent('google_button_clicked', {
+      page: '/admin/login',
+      mode: 'admin',
+    });
     setLoading(true);
     setError(null);
     setInfo(null);
+    clearAuthError();
     setCanLinkPasswordViaGoogle(false);
+    let redirected = false;
     try {
-      await signInAdminWithGoogle(rememberMe);
+      const signedInUser = await signInAdminWithGoogle(rememberMe);
+      if (!signedInUser) {
+        redirected = true;
+        return;
+      }
+      const authorizedAdmin = await syncAuthenticatedUser(signedInUser, true);
+      if (authorizedAdmin) {
+        logAuthEvent('auth_redirect_destination', {
+          uid: signedInUser.uid,
+          isAdmin: true,
+          destination: '/admin/dashboard',
+          reason: 'google_popup_success',
+        });
+        navigate('/admin/dashboard', { replace: true });
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Admin sign-in failed.');
     } finally {
-      setLoading(false);
+      if (!redirected) {
+        setLoading(false);
+      }
     }
   };
 
@@ -86,6 +126,7 @@ export const AdminLoginPage: React.FC = () => {
     setLoading(true);
     setError(null);
     setInfo(null);
+    clearAuthError();
     try {
       persistRememberedEmail(email, rememberMe);
       const result = await verifyWithGoogleAndSetAdminPassword(password, rememberMe);
@@ -107,9 +148,11 @@ export const AdminLoginPage: React.FC = () => {
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
     setInfo(null);
+    clearAuthError();
     setCanLinkPasswordViaGoogle(false);
     try {
       if (resetMode) {
@@ -148,6 +191,7 @@ export const AdminLoginPage: React.FC = () => {
     setLoading(true);
     setError(null);
     setInfo(null);
+    clearAuthError();
     try {
       await logoutUser();
     } catch (err: unknown) {
@@ -192,6 +236,7 @@ export const AdminLoginPage: React.FC = () => {
   const isUnverifiedBootstrappedAdmin = Boolean(
     user && !isAdmin && !user.emailVerified && isAuthorizedAdminEmail(user.email)
   );
+  const activeError = error || authError;
 
   return (
     <div className="min-h-screen bg-[#102C54] flex flex-col items-center justify-center p-4">
@@ -209,6 +254,15 @@ export const AdminLoginPage: React.FC = () => {
         <p className="text-xs text-[#718096] leading-relaxed mb-6">
           Restricted to authorized {settings.businessName} administrators only. Sign in directly with Google or use your admin email &amp; password below.
         </p>
+
+        {!authReady && (
+          <div className="py-10 text-center text-xs text-[#718096]">
+            Checking administrator session...
+          </div>
+        )}
+
+        {authReady && (
+          <>
 
         {!firebaseConfigured && (
           <div
@@ -280,14 +334,14 @@ export const AdminLoginPage: React.FC = () => {
           </div>
         )}
 
-        {error && (
+        {activeError && (
           <div
             role="alert"
             className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 space-y-3"
           >
             <div className="flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <span>{activeError}</span>
             </div>
             {canLinkPasswordViaGoogle && (
               <div className="pt-2 border-t border-red-200/80 space-y-2">
@@ -321,7 +375,8 @@ export const AdminLoginPage: React.FC = () => {
               <GoogleSignInButton
                 onClick={handleGoogleAdminSignIn}
                 disabled={loading}
-                label="Sign in with Google"
+                loading={loading}
+                label={loading ? 'Signing in with Google...' : 'Sign in with Google'}
               />
               <p className="text-[11px] text-[#718096] text-center mt-2">
                 Direct verified admin login via Google
@@ -428,6 +483,7 @@ export const AdminLoginPage: React.FC = () => {
                     setShowPassword(false);
                     setError(null);
                     setInfo(null);
+                    clearAuthError();
                   }}
                   className="text-xs font-medium text-[#1677D2] hover:underline"
                 >
@@ -461,6 +517,7 @@ export const AdminLoginPage: React.FC = () => {
                 setResetMode(false);
                 setError(null);
                 setInfo(null);
+                clearAuthError();
               }}
               className="w-full py-2 text-xs font-medium text-[#4A5568] hover:text-[#102C54]"
             >
@@ -468,6 +525,8 @@ export const AdminLoginPage: React.FC = () => {
             </button>
           )}
         </form>
+          </>
+        )}
 
         <div className="mt-6 pt-4 border-t border-[#EBF2FA] text-center">
           <Link to="/" className="text-xs font-medium text-[#4A5568] hover:text-[#102C54]">

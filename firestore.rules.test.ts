@@ -17,10 +17,17 @@ test('firestore.rules forbids unrestricted public read/write wildcards', () => {
   assert.doesNotMatch(rulesContent, /allow list:\s*if isSignedIn\(\);/);
 });
 
-test('firestore.rules prevents unverified email admin spoofing and restricts admin access to single owner', () => {
+test('firestore.rules prevents unverified email admin spoofing and enforces claims + /admins registry RBAC', () => {
   assert.match(rulesContent, /request\.auth\.token\.email_verified == true/);
+  assert.match(rulesContent, /function isCustomClaimAdmin\(\)/);
+  assert.match(rulesContent, /request\.auth\.token\.admin == true/);
+  assert.match(rulesContent, /function isAdminRegistryMember\(\)/);
+  assert.match(rulesContent, /exists\(\/databases\/\$\(database\)\/documents\/admins\/\$\(request\.auth\.uid\)\)/);
   assert.match(rulesContent, /isVerifiedUser\(\) && request\.auth\.token\.email == 'dinanath8899kumar@gmail\.com'/);
-  assert.match(rulesContent, /function isAdmin\(\)\s*\{\s*return isBootstrappedAdmin\(\);\s*\}/);
+  assert.match(
+    rulesContent,
+    /function isAdmin\(\)\s*\{\s*return isCustomClaimAdmin\(\) \|\| isAdminRegistryMember\(\) \|\| isBootstrappedAdmin\(\);\s*\}/
+  );
 });
 
 test('firestore.rules restricts public service reads to published (active == true) services only', () => {

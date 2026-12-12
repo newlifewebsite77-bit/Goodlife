@@ -34,13 +34,29 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Single authorized administrator (verified email required to prevent spoofing)
+    // Server-signed Firebase Authentication custom claims (primary admin RBAC)
+    function isCustomClaimAdmin() {
+      return isVerifiedUser()
+        && (
+          request.auth.token.admin == true ||
+          ('role' in request.auth.token && request.auth.token.role in ['admin', 'super_admin'])
+        );
+    }
+
+    // Protected Firestore /admins/{uid} role registry (zero self-escalation; writable by admins only)
+    function isAdminRegistryMember() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'super_admin'];
+    }
+
+    // Verified single-owner bootstrap so primary owner is never locked out before custom claims or /admins doc exist
     function isBootstrappedAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'dinanath8899kumar@gmail.com';
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin();
+      return isCustomClaimAdmin() || isAdminRegistryMember() || isBootstrappedAdmin();
     }
 
     // -------------------------------------------------------------------------

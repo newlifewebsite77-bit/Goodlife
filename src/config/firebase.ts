@@ -1,5 +1,14 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+} from 'firebase/auth';
 import {
   getFirestore,
   doc,
@@ -25,14 +34,16 @@ const normalizedDatabaseId =
     ? ''
     : rawDatabaseId;
 
+const resolvedProjectId =
+  (import.meta.env.VITE_FIREBASE_PROJECT_ID || 'goodscanimaging').trim();
+
 const config: FirebaseConfigShape = {
   apiKey: (import.meta.env.VITE_FIREBASE_API_KEY || '').trim(),
   authDomain:
-    (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'goodscanimaging.firebaseapp.com').trim(),
-  projectId:
-    (import.meta.env.VITE_FIREBASE_PROJECT_ID || 'goodscanimaging').trim(),
+    (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || `${resolvedProjectId}.firebaseapp.com`).trim(),
+  projectId: resolvedProjectId,
   storageBucket:
-    (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'goodscanimaging.firebasestorage.app').trim(),
+    (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || `${resolvedProjectId}.firebasestorage.app`).trim(),
   messagingSenderId:
     (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '11886348553').trim(),
   appId:
@@ -41,6 +52,7 @@ const config: FirebaseConfigShape = {
 };
 
 export const FIREBASE_PROJECT_ID = config.projectId || 'goodscanimaging';
+export const FIREBASE_AUTH_DOMAIN = config.authDomain || `${FIREBASE_PROJECT_ID}.firebaseapp.com`;
 
 export const isFirebaseConfigured = Boolean(
   config.apiKey &&
@@ -54,11 +66,25 @@ let authInstance: Auth | null = null;
 let storageInstance: FirebaseStorage | null = null;
 
 if (isFirebaseConfigured) {
-  app = getApps().length > 0 ? getApps()[0] : initializeApp(config);
+  const existingDefaultApp = getApps().find((candidate) => candidate.name === '[DEFAULT]');
+  app = existingDefaultApp ?? initializeApp(config);
   dbInstance = config.firestoreDatabaseId
     ? getFirestore(app, config.firestoreDatabaseId)
     : getFirestore(app);
-  authInstance = getAuth(app);
+  // Configure browserLocalPersistence synchronously at Auth creation so getRedirectResult,
+  // onAuthStateChanged, and signInWithPopup never race against an async setPersistence call.
+  try {
+    authInstance = initializeAuth(app, {
+      persistence: [
+        browserLocalPersistence,
+        indexedDBLocalPersistence,
+        browserSessionPersistence,
+      ],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    authInstance = getAuth(app);
+  }
   if (config.storageBucket) {
     storageInstance = getStorage(app);
   }
@@ -69,6 +95,8 @@ export const db = dbInstance as Firestore;
 export const auth = authInstance as Auth;
 export const storage = storageInstance;
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export type FirestoreConnectionState = 'checking' | 'connected' | 'offline' | 'unconfigured';

@@ -30,22 +30,35 @@ function getWorkspaceApp() {
   return initializeApp(workspaceOAuthConfig, WORKSPACE_APP_NAME);
 }
 
-const workspaceAuth = getAuth(getWorkspaceApp());
-const workspaceProvider = new GoogleAuthProvider();
-WORKSPACE_SCOPES.forEach((scope) => workspaceProvider.addScope(scope));
-workspaceProvider.setCustomParameters({ prompt: 'consent' });
+let workspaceAuthInstance: ReturnType<typeof getAuth> | null = null;
+let workspaceProviderInstance: GoogleAuthProvider | null = null;
 
 // Strictly in-memory token cache (never persisted to localStorage or sessionStorage)
 let cachedWorkspaceToken: string | null = null;
 let workspaceUserEmail: string | null = null;
 let isSigningInWorkspace = false;
 
-onAuthStateChanged(workspaceAuth, (user: User | null) => {
-  if (!user && !isSigningInWorkspace) {
-    cachedWorkspaceToken = null;
-    workspaceUserEmail = null;
+function getWorkspaceAuth() {
+  if (!workspaceAuthInstance) {
+    workspaceAuthInstance = getAuth(getWorkspaceApp());
+    onAuthStateChanged(workspaceAuthInstance, (user: User | null) => {
+      if (!user && !isSigningInWorkspace) {
+        cachedWorkspaceToken = null;
+        workspaceUserEmail = null;
+      }
+    });
   }
-});
+  return workspaceAuthInstance;
+}
+
+function getWorkspaceProvider() {
+  if (!workspaceProviderInstance) {
+    workspaceProviderInstance = new GoogleAuthProvider();
+    WORKSPACE_SCOPES.forEach((scope) => workspaceProviderInstance!.addScope(scope));
+    workspaceProviderInstance.setCustomParameters({ prompt: 'consent' });
+  }
+  return workspaceProviderInstance;
+}
 
 export function getWorkspaceAccessToken(): string | null {
   return cachedWorkspaceToken;
@@ -61,7 +74,7 @@ export async function connectGoogleWorkspace(): Promise<{
 }> {
   try {
     isSigningInWorkspace = true;
-    const result = await signInWithPopup(workspaceAuth, workspaceProvider);
+    const result = await signInWithPopup(getWorkspaceAuth(), getWorkspaceProvider());
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Could not obtain Google Workspace access token. Please try again.');
@@ -80,8 +93,9 @@ export async function connectGoogleWorkspace(): Promise<{
 export async function disconnectGoogleWorkspace(): Promise<void> {
   cachedWorkspaceToken = null;
   workspaceUserEmail = null;
+  if (!workspaceAuthInstance) return;
   try {
-    await workspaceAuth.signOut();
+    await workspaceAuthInstance.signOut();
   } catch {
     // Ignore sign-out errors if not signed in
   }
